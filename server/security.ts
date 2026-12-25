@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 export const MAX_AUDIO_BYTES = 12 * 1024 * 1024; // 12 MB decoded limit
 export const MAX_TRANSCRIPT_LENGTH = 4000;
 
@@ -53,6 +55,22 @@ export function extractBearerToken(authHeader: string | undefined): string | nul
   const token = match[1];
   if (token.length < 20 || token.length > 8192) return null;
   return token;
+}
+
+/**
+ * Checks whether a decoded Firebase ID token carries a verified admin Custom Claim.
+ * Use this helper for privileged server-side routes on user-owned Firebase projects.
+ */
+export function isVerifiedAdminToken(
+  decoded: { uid?: unknown; email_verified?: unknown; admin?: unknown } | null | undefined
+): boolean {
+  if (!decoded || typeof decoded !== 'object') return false;
+  return (
+    typeof decoded.uid === 'string' &&
+    decoded.uid.length > 0 &&
+    decoded.email_verified === true &&
+    decoded.admin === true
+  );
 }
 
 export function normalizeAudioMime(rawMime: string): string | null {
@@ -183,30 +201,83 @@ export function hasValidAudioMagicBytes(buffer: Uint8Array): boolean {
   return false;
 }
 
+/**
+ * Atomic Sliding Window Log Lua script executed via Redis EVAL.
+ * Uses a sorted set keyed by request timestamp (ms) with a unique member per request
+ * to eliminate fixed-window boundary bursts and guarantee atomicity across instances.
+ *
+ * Returns: { allowed (0|1), remaining (int), retryAfterSec (int) }
+ */
+export const SLIDING_WINDOW_LUA_SCRIPT = [
+  "local key = KEYS[1]",
+  "local now = tonumber(ARGV[1])",
+  "local window = tonumber(ARGV[2])",
+  "local limit = tonumber(ARGV[3])",
+  "local member = ARGV[4]",
+  "redis.call('ZREMRANGEBYSCORE', key, '-inf', now - window)",
+  "local count = redis.call('ZCARD', key)",
+  "if count >= limit then",
+  "  local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')",
+  "  local oldest_ts = now",
+  "  if #oldest >= 2 then",
+  "    oldest_ts = tonumber(oldest[2]) or now",
+  "  end",
+  "  local retry_ms = math.max(1000, window - (now - oldest_ts))",
+  "  local retry_sec = math.ceil(retry_ms / 1000)",
+  "  redis.call('PEXPIRE', key, window)",
+  "  return {0, 0, retry_sec}",
+  "end",
+  "redis.call('ZADD', key, now, member)",
+  "redis.call('PEXPIRE', key, window)",
+  "local remaining = math.max(0, limit - (count + 1))",
+  "return {1, remaining, 0}",
+].join('\n');
+
+export type RateLimitBackend = 'redis' | 'dev-memory' | 'unavailable';
+
 export interface RateLimitResult {
   allowed: boolean;
   remaining: number;
   retryAfterSec: number;
-  backend: 'redis' | 'memory';
+  backend: RateLimitBackend;
+  unavailable?: boolean;
 }
 
 export interface RateLimiter {
-  backend: 'redis' | 'memory';
+  backend: RateLimitBackend;
+  failClosed: boolean;
   check: (key: string, maxRequests: number, windowMs: number) => Promise<RateLimitResult>;
 }
+
+const DEFAULT_UNAVAILABLE_RETRY_SEC = 30;
+const REDIS_TIMEOUT_MS = 2500;
 
 export function createRateLimiter(options?: {
   redisUrl?: string;
   redisToken?: string;
+  isProd?: boolean;
+  failClosed?: boolean;
   maxMemoryEntries?: number;
   now?: () => number;
+  fetchImpl?: typeof fetch;
 }): RateLimiter {
   const rawUrl = (options?.redisUrl ?? '').trim().replace(/\/+$/, '');
   const token = (options?.redisToken ?? '').trim();
-  const useRedis = Boolean(rawUrl.startsWith('https://') && token);
+  const isProd = options?.isProd ?? process.env.NODE_ENV === 'production';
+  const failClosed = options?.failClosed ?? isProd;
+  const hasHttpsRedis = Boolean(rawUrl.startsWith('https://') && token.length > 0);
   const maxEntries = options?.maxMemoryEntries ?? 2000;
   const nowFn = options?.now ?? (() => Date.now());
+  const fetchFn = options?.fetchImpl ?? globalThis.fetch;
   const buckets = new Map<string, number[]>();
+
+  const unavailableResult = (): RateLimitResult => ({
+    allowed: false,
+    unavailable: true,
+    remaining: 0,
+    retryAfterSec: DEFAULT_UNAVAILABLE_RETRY_SEC,
+    backend: 'unavailable',
+  });
 
   const checkMemory = (key: string, maxRequests: number, windowMs: number): RateLimitResult => {
     const now = nowFn();
@@ -221,7 +292,7 @@ export function createRateLimiter(options?: {
         allowed: false,
         remaining: 0,
         retryAfterSec,
-        backend: 'memory',
+        backend: 'dev-memory',
       };
     }
 
@@ -245,7 +316,7 @@ export function createRateLimiter(options?: {
       allowed: true,
       remaining: Math.max(0, maxRequests - fresh.length),
       retryAfterSec: 0,
-      backend: 'memory',
+      backend: 'dev-memory',
     };
   };
 
@@ -254,55 +325,86 @@ export function createRateLimiter(options?: {
     maxRequests: number,
     windowMs: number
   ): Promise<RateLimitResult> => {
-    const windowSec = Math.max(1, Math.ceil(windowMs / 1000));
-    const bucketId = Math.floor(nowFn() / windowMs);
-    const redisKey = `coolgram:rl:${key}:${bucketId}`;
+    const now = nowFn();
+    const redisKey = `coolgram:rl:sw:${key}`;
+    const member = `${now}:${randomUUID()}`;
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
+    const timer = setTimeout(() => controller.abort(), REDIS_TIMEOUT_MS);
     try {
-      const res = await fetch(`${rawUrl}/pipeline`, {
+      const res = await fetchFn(rawUrl, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify([
-          ['INCR', redisKey],
-          ['EXPIRE', redisKey, String(windowSec), 'NX'],
+          'EVAL',
+          SLIDING_WINDOW_LUA_SCRIPT,
+          '1',
+          redisKey,
+          String(now),
+          String(windowMs),
+          String(maxRequests),
+          member,
         ]),
         signal: controller.signal,
       });
 
       if (!res.ok) {
-        return checkMemory(key, maxRequests, windowMs);
+        return failClosed ? unavailableResult() : checkMemory(key, maxRequests, windowMs);
       }
 
-      const data = (await res.json()) as Array<{ result?: number }>;
-      const count = Number(data?.[0]?.result ?? 0);
-      if (!Number.isFinite(count) || count <= 0) {
-        return checkMemory(key, maxRequests, windowMs);
+      const data = (await res.json()) as { result?: unknown; error?: unknown };
+      if (data?.error || !Array.isArray(data?.result) || data.result.length < 3) {
+        return failClosed ? unavailableResult() : checkMemory(key, maxRequests, windowMs);
       }
 
-      const allowed = count <= maxRequests;
+      const allowedFlag = Number(data.result[0]);
+      const remaining = Number(data.result[1]);
+      const retryAfterSec = Number(data.result[2]);
+      if (
+        (allowedFlag !== 0 && allowedFlag !== 1) ||
+        !Number.isFinite(remaining) ||
+        !Number.isFinite(retryAfterSec)
+      ) {
+        return failClosed ? unavailableResult() : checkMemory(key, maxRequests, windowMs);
+      }
+
+      const allowed = allowedFlag === 1;
       return {
         allowed,
-        remaining: Math.max(0, maxRequests - count),
-        retryAfterSec: allowed ? 0 : windowSec,
+        remaining: Math.max(0, Math.floor(remaining)),
+        retryAfterSec: allowed ? 0 : Math.max(1, Math.ceil(retryAfterSec)),
         backend: 'redis',
       };
     } catch {
-      // Fall back to bounded in-memory limiter instead of failing open.
-      return checkMemory(key, maxRequests, windowMs);
+      // Never fail open: production rejects with 503 unavailable; dev falls back explicitly to dev-memory.
+      return failClosed ? unavailableResult() : checkMemory(key, maxRequests, windowMs);
     } finally {
       clearTimeout(timer);
     }
   };
 
+  if (hasHttpsRedis) {
+    return {
+      backend: 'redis',
+      failClosed,
+      check: checkRedis,
+    };
+  }
+
+  if (failClosed) {
+    return {
+      backend: 'unavailable',
+      failClosed: true,
+      check: async () => unavailableResult(),
+    };
+  }
+
   return {
-    backend: useRedis ? 'redis' : 'memory',
-    check: useRedis
-      ? checkRedis
-      : async (key, maxRequests, windowMs) => checkMemory(key, maxRequests, windowMs),
+    backend: 'dev-memory',
+    failClosed: false,
+    check: async (key, maxRequests, windowMs) => checkMemory(key, maxRequests, windowMs),
   };
 }

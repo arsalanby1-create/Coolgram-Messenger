@@ -40,14 +40,18 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
+      // Transitional fallback for Starter Tier deployments where Admin SDK Custom Claims
+      // cannot yet be provisioned. Remove only after granting { admin: true } claim to owner
+      // via scripts/manage-admin-claim.ts (see docs/MIGRATION_SERVER_ECONOMY.md).
       return isVerifiedEmail() && request.auth.token.email == 'badcooling66@gmail.com';
     }
 
     function isAdmin() {
-      return isBootstrappedAdmin() || (
-        isVerifiedEmail() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return (isVerifiedEmail() && request.auth.token.admin == true) ||
+        isBootstrappedAdmin() || (
+          isVerifiedEmail() &&
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
     }
 
     function isNotBanned() {

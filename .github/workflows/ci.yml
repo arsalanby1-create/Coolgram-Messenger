@@ -6,8 +6,12 @@ on:
   pull_request:
     branches: [main, master]
 
+permissions:
+  contents: read
+
 jobs:
   verify:
+    name: Build, Lint & Unit Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -18,23 +22,53 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
 
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
+      - name: Clean dependency install
+        run: npm ci --no-audit --no-fund
 
       - name: TypeScript check (frontend)
         run: npm run lint
 
-      - name: TypeScript check (server)
-        run: npx tsc --ignoreConfig --noEmit --target ES2022 --module ESNext --moduleResolution bundler --allowImportingTsExtensions --skipLibCheck --types node server.ts server/security.ts
+      - name: TypeScript check (server & admin scripts)
+        run: >-
+          npx tsc --ignoreConfig --noEmit --target ES2022 --module ESNext
+          --moduleResolution bundler --allowImportingTsExtensions --skipLibCheck
+          --types node server.ts server/security.ts scripts/manage-admin-claim.ts
 
       - name: Lint Firestore security rules
         run: npx eslint firestore.rules
 
       - name: Run security unit tests
-        run: |
-          npx tsx tests/security.unit.test.ts
-          npx tsx tests/server.security.test.ts
+        run: npm run test:unit
 
       - name: Production build
         run: npm run build
+
+  firestore-rules:
+    name: Firestore Emulator Security Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java 21 (for Firebase Emulator)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Clean dependency install
+        run: npm ci --no-audit --no-fund
+
+      - name: Run live Firestore security rules tests
+        run: >-
+          npx --yes firebase-tools emulators:exec --only firestore
+          --project demo-coolgram "npm run test:rules"

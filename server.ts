@@ -10,11 +10,14 @@ import {
   createRateLimiter,
   extractBearerToken,
   hasValidAudioMagicBytes,
+  isVerifiedAdminToken,
   MAX_AUDIO_BYTES,
   MAX_TRANSCRIPT_LENGTH,
   parseAudioDataUrl,
   parseTrustProxy,
 } from './server/security.ts';
+
+export { isVerifiedAdminToken };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -57,6 +60,7 @@ const audioAi = new GoogleGenAI({
 const rateLimiter = createRateLimiter({
   redisUrl: process.env.RATE_LIMIT_REDIS_URL,
   redisToken: process.env.RATE_LIMIT_REDIS_TOKEN,
+  isProd: IS_PROD,
 });
 
 const IP_RATE_LIMIT_MAX = 30;
@@ -172,6 +176,7 @@ async function startServer(): Promise<void> {
       authConfigured: Boolean(adminAuth),
       transcriptionConfigured: Boolean(process.env.GEMINI_API_KEY),
       rateLimiter: rateLimiter.backend,
+      productionFailClosed: IS_PROD,
     });
   });
 
@@ -194,6 +199,20 @@ async function startServer(): Promise<void> {
 
       const ip = req.ip || req.socket.remoteAddress || 'unknown';
       const ipLimit = await rateLimiter.check(`ip:${ip}`, IP_RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS);
+      if (ipLimit.unavailable) {
+        res.setHeader('Retry-After', String(ipLimit.retryAfterSec));
+        res.status(503).json({
+          error: 'Rate limiting service is temporarily unavailable. Please try again shortly.',
+          code: 'rate_limiter_unavailable',
+        });
+        logApiEvent({
+          route: '/api/transcribe',
+          status: 503,
+          durationMs: Date.now() - startMs,
+          reason: 'rate_limiter_unavailable',
+        });
+        return;
+      }
       if (!ipLimit.allowed) {
         res.setHeader('Retry-After', String(ipLimit.retryAfterSec));
         res.status(429).json({
@@ -225,6 +244,20 @@ async function startServer(): Promise<void> {
         USER_RATE_LIMIT_MAX,
         RATE_LIMIT_WINDOW_MS
       );
+      if (userLimit.unavailable) {
+        res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+        res.status(503).json({
+          error: 'Rate limiting service is temporarily unavailable. Please try again shortly.',
+          code: 'rate_limiter_unavailable',
+        });
+        logApiEvent({
+          route: '/api/transcribe',
+          status: 503,
+          durationMs: Date.now() - startMs,
+          reason: 'rate_limiter_unavailable',
+        });
+        return;
+      }
       if (!userLimit.allowed) {
         res.setHeader('Retry-After', String(userLimit.retryAfterSec));
         res.status(429).json({
