@@ -101,4 +101,5 @@ The `mobile-expo/` directory contains a separate Expo / React Native companion p
 
 ## License
 
-No `LICENSE` file is included yet. The repository owner should select and add an explicit license file before public open-source distribution.
+This project is licensed under the MIT License.
+See the LICENSE file for details.
