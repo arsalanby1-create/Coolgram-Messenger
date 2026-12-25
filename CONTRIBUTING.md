@@ -4,9 +4,9 @@ Thank you for contributing to CoolGram Messenger!
 
 ## Prerequisites
 
-- **Node.js** `22.x` (note: some upstream `@firebase/*` v13 packages emit `EBADENGINE` warnings on Node 22 requesting `>=24.12.0`; Node 22 is the tested CI baseline in this repo)
+- **Node.js** `24.12+` (CI baseline: `24.x`, matching `@firebase/*` v13 and `@firebase/rules-unit-testing`)
 - **npm** `10+`
-- **Java 21+** (only required to run the live Firebase Firestore Emulator security test suite locally)
+- **Java 25+** (required by current `firebase-tools` to run the live Firebase Firestore Emulator security test suite locally)
 
 ## Local Setup
 

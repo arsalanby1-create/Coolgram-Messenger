@@ -4,7 +4,7 @@
  * Exports:
  * - SECURITY_RULE_TEST_CASES (structural matrix checked by tests/security.unit.test.ts)
  *
- * Real Emulator Execution (requires Java 21+ and Firebase Firestore Emulator):
+ * Real Emulator Execution (requires Java 25+ and Firebase Firestore Emulator):
  *   npm run test:rules
  *   (or via firebase-tools:
  *     npx --yes firebase-tools emulators:exec --only firestore --project demo-coolgram "npm run test:rules")

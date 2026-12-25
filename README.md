@@ -16,15 +16,15 @@ CoolGram is a modern, multilingual (Persian, English, and Arabic) web messenger 
 ## Technology Stack
 
 - **Frontend**: React 19, TypeScript, Vite 8, Tailwind CSS 4, Motion, Lucide Icons, Lottie Web
-- **Backend**: Node.js 22+, Express 4, `@google/genai`, `firebase-admin`
+- **Backend**: Node.js 24.12+, Express 4, `@google/genai`, `firebase-admin`
 - **Database & Auth**: Firebase Authentication (Google Sign-In) and Cloud Firestore
 - **Testing & Linting**: TypeScript (`tsc --noEmit`), ESLint with `@firebase/eslint-plugin-security-rules`, Node `assert` test suites via `tsx`, and Firebase Firestore Emulator tests (`@firebase/rules-unit-testing`)
 
 ## Prerequisites
 
-- **Node.js** `22.x` (CI baseline; note that upstream `@firebase/*` v13 packages currently print `EBADENGINE` warnings asking for `>=24.12.0` on Node 22)
+- **Node.js** `24.12+` (CI baseline: `24.x`, matching `@firebase/*` v13 and `@firebase/rules-unit-testing`)
 - **npm** `10+`
-- **Java 21+** (required only for running the live Firebase Firestore Emulator security rules test suite)
+- **Java 25+** (JDK 25+ required by current `firebase-tools` to run the live Firebase Firestore Emulator security rules test suite)
 - A **Firebase** project with Google Sign-In and Cloud Firestore enabled
 - A **Gemini API Key** (required only for server-side voice message transcription on `POST /api/transcribe`)
 
@@ -75,7 +75,7 @@ See `.env.example` for the full list. Never prefix server-only secrets with `VIT
 - `npm run test:rules` — Run live `@firebase/rules-unit-testing` assertions against the Firestore Emulator (requires `FIRESTORE_EMULATOR_HOST`).
 - `npx eslint firestore.rules` — Lint Firestore security rules.
 
-Run the Firestore Emulator test suite locally (requires Java 21+):
+Run the Firestore Emulator test suite locally (requires Java 25+):
 ```bash
 npx --yes firebase-tools emulators:exec --only firestore --project demo-coolgram "npm run test:rules"
 ```
