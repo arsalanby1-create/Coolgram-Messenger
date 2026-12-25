@@ -101,5 +101,6 @@ The `mobile-expo/` directory contains a separate Expo / React Native companion p
 
 ## License
 
-This project is licensed under the MIT License.
-See the LICENSE file for details.
+CoolGram is licensed under the MIT License.
+
+See the [LICENSE](LICENSE) file for details.
