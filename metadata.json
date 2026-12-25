@@ -1,0 +1,6 @@
+{
+  "name": "کول گرام | پیام‌رسان امن و مدرن",
+  "description": "پیام‌رسان مدرن کول گرام با ورود گوگل، ارسال فایل و عکس پرحجم، انیمیشن ایموجی، حالت شب، دمو پریمیوم و پنل مدیریت مخفی",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

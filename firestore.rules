@@ -1,0 +1,2156 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsername(username) {
+      return username is string && username.size() >= 3 && username.size() <= 32 && username.matches('^[a-z0-9_]{3,32}$');
+    }
+
+    function isValidInviteCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 32 && code.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedEmail() && request.auth.token.email == 'badcooling66@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedEmail() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isNotBanned() {
+      return !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isBanned == false;
+    }
+
+    function isChatMember(chatId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/chats/$(chatId)/members/$(request.auth.uid));
+    }
+
+    function isChatOwner(chatId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/chats/$(chatId)) &&
+        get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId == request.auth.uid;
+    }
+
+    function isChatAdminOrOwner(chatId) {
+      return isChatOwner(chatId) || (
+        isChatMember(chatId) &&
+        get(/databases/$(database)/documents/chats/$(chatId)/members/$(request.auth.uid)).data.role in ['owner', 'admin']
+      );
+    }
+
+    function currentStars(data) {
+      return ('starsBalance' in data && data.starsBalance is int) ? data.starsBalance : 0;
+    }
+
+    function minPriceForRarity(rarity) {
+      return rarity == 'mythic' ? 1000 :
+        rarity == 'legendary' ? 400 :
+        rarity == 'epic' ? 150 :
+        rarity == 'rare' ? 50 : 15;
+    }
+
+    function nextRarity(rarity) {
+      return rarity == 'common' ? 'rare' :
+        rarity == 'rare' ? 'epic' :
+        rarity == 'epic' ? 'legendary' :
+        'mythic';
+    }
+
+    function upgradeCostForGift(data) {
+      return data.rarity == 'common' ? 40 :
+        data.rarity == 'rare' ? 90 :
+        data.rarity == 'epic' ? 200 :
+        data.rarity == 'legendary' ? 400 : 250;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'username', 'bio', 'birthday', 'avatarUrl',
+          'isVerified', 'isPremiumDemo', 'premiumEmoji', 'accentColor',
+          'isBanned', 'isPublicDirectory', 'lastSeen', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'username', 'bio', 'birthday', 'avatarUrl',
+          'isVerified', 'isPremiumDemo', 'premiumEmoji', 'accentColor',
+          'starsBalance', 'featuredGiftEmoji', 'featuredGiftTitle',
+          'profileThemeBackdrop', 'profileMusicTrackId', 'profileMusicTitle',
+          'profileMusicArtist', 'profileMusicDuration', 'profileMusicCover', 'lastClaimRef',
+          'isBanned', 'isPublicDirectory', 'privacyLastSeen', 'privacyPhoto',
+          'privacyForward', 'privacyBirthday', 'lastSeen', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 64 &&
+        isValidUsername(data.username) &&
+        data.bio is string && data.bio.size() <= 200 &&
+        data.birthday is string && data.birthday.size() <= 20 &&
+        data.avatarUrl is string && data.avatarUrl.size() <= 200000 &&
+        data.isVerified is bool &&
+        data.isPremiumDemo is bool &&
+        data.premiumEmoji is string && data.premiumEmoji.size() <= 16 &&
+        data.accentColor in ['blue', 'violet', 'emerald', 'amber', 'rose'] &&
+        (!('starsBalance' in data) || (data.starsBalance is int && data.starsBalance >= 0 && data.starsBalance <= 100000000)) &&
+        (!('featuredGiftEmoji' in data) || (data.featuredGiftEmoji is string && data.featuredGiftEmoji.size() <= 16)) &&
+        (!('featuredGiftTitle' in data) || (data.featuredGiftTitle is string && data.featuredGiftTitle.size() <= 40)) &&
+        (!('profileThemeBackdrop' in data) || (data.profileThemeBackdrop is string && data.profileThemeBackdrop.size() <= 40)) &&
+        (!('profileMusicTrackId' in data) || (data.profileMusicTrackId is string && data.profileMusicTrackId.size() <= 128)) &&
+        (!('profileMusicTitle' in data) || (data.profileMusicTitle is string && data.profileMusicTitle.size() <= 120)) &&
+        (!('profileMusicArtist' in data) || (data.profileMusicArtist is string && data.profileMusicArtist.size() <= 80)) &&
+        (!('profileMusicDuration' in data) || (data.profileMusicDuration is int && data.profileMusicDuration >= 0 && data.profileMusicDuration <= 7200)) &&
+        (!('profileMusicCover' in data) || (data.profileMusicCover is string && data.profileMusicCover.size() <= 50000)) &&
+        (!('lastClaimRef' in data) || (data.lastClaimRef is string && data.lastClaimRef.size() <= 128)) &&
+        data.isBanned is bool &&
+        data.isPublicDirectory is bool &&
+        (!('privacyLastSeen' in data) || data.privacyLastSeen in ['everybody', 'nobody']) &&
+        (!('privacyPhoto' in data) || data.privacyPhoto in ['everybody', 'nobody']) &&
+        (!('privacyForward' in data) || data.privacyForward in ['everybody', 'nobody']) &&
+        (!('privacyBirthday' in data) || data.privacyBirthday in ['everybody', 'nobody']) &&
+        data.lastSeen is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'passcodeEnabled', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'passcodeEnabled', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() <= 160 &&
+        data.passcodeEnabled is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'username', 'bio', 'birthday', 'avatarUrl',
+          'isVerified', 'isPremiumDemo', 'premiumEmoji', 'accentColor',
+          'isBanned', 'isPublicDirectory', 'lastSeenHidden', 'lastSeen', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'username', 'bio', 'birthday', 'avatarUrl',
+          'isVerified', 'isPremiumDemo', 'premiumEmoji', 'accentColor',
+          'starsBalance', 'featuredGiftEmoji', 'featuredGiftTitle',
+          'profileThemeBackdrop', 'profileMusicTrackId', 'profileMusicTitle',
+          'profileMusicArtist', 'profileMusicDuration', 'profileMusicCover',
+          'isBanned', 'isPublicDirectory', 'lastSeenHidden', 'lastSeen', 'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 64 &&
+        isValidUsername(data.username) &&
+        data.bio is string && data.bio.size() <= 200 &&
+        data.birthday is string && data.birthday.size() <= 20 &&
+        data.avatarUrl is string && data.avatarUrl.size() <= 200000 &&
+        data.isVerified is bool &&
+        data.isPremiumDemo is bool &&
+        data.premiumEmoji is string && data.premiumEmoji.size() <= 16 &&
+        data.accentColor in ['blue', 'violet', 'emerald', 'amber', 'rose'] &&
+        (!('starsBalance' in data) || (data.starsBalance is int && data.starsBalance >= 0 && data.starsBalance <= 100000000)) &&
+        (!('featuredGiftEmoji' in data) || (data.featuredGiftEmoji is string && data.featuredGiftEmoji.size() <= 16)) &&
+        (!('featuredGiftTitle' in data) || (data.featuredGiftTitle is string && data.featuredGiftTitle.size() <= 40)) &&
+        (!('profileThemeBackdrop' in data) || (data.profileThemeBackdrop is string && data.profileThemeBackdrop.size() <= 40)) &&
+        (!('profileMusicTrackId' in data) || (data.profileMusicTrackId is string && data.profileMusicTrackId.size() <= 128)) &&
+        (!('profileMusicTitle' in data) || (data.profileMusicTitle is string && data.profileMusicTitle.size() <= 120)) &&
+        (!('profileMusicArtist' in data) || (data.profileMusicArtist is string && data.profileMusicArtist.size() <= 80)) &&
+        (!('profileMusicDuration' in data) || (data.profileMusicDuration is int && data.profileMusicDuration >= 0 && data.profileMusicDuration <= 7200)) &&
+        (!('profileMusicCover' in data) || (data.profileMusicCover is string && data.profileMusicCover.size() <= 50000)) &&
+        data.isBanned is bool &&
+        data.isPublicDirectory is bool &&
+        data.lastSeenHidden is bool &&
+        data.lastSeen is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClaimRecord(data, claimId) {
+      return data.keys().hasAll(['id', 'kind', 'refId', 'claimedAt']) &&
+        data.keys().hasOnly(['id', 'kind', 'refId', 'claimedAt']) &&
+        data.id == claimId &&
+        isValidId(data.id) &&
+        data.kind in ['duel', 'giveaway', 'auction_refund', 'auction_sell'] &&
+        isValidId(data.refId) &&
+        data.claimedAt is timestamp;
+    }
+
+    function isValidUsernameMapping(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 64 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidProfileMusicTrack(data, userId, trackId) {
+      return data.keys().hasAll(['id', 'uid', 'title', 'artist', 'duration', 'mime', 'size', 'audioData', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'uid', 'title', 'artist', 'duration', 'mime', 'size', 'audioData', 'audioChunks', 'coverData', 'createdAt']) &&
+        data.id == trackId &&
+        isValidId(data.id) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.artist is string && data.artist.size() <= 80 &&
+        data.duration is int && data.duration >= 0 && data.duration <= 7200 &&
+        data.mime is string && data.mime.size() <= 120 &&
+        data.size is int && data.size >= 0 && data.size <= 35000000 &&
+        data.audioData is string && data.audioData.size() <= 950000 &&
+        (!('audioChunks' in data) || (data.audioChunks is int && data.audioChunks >= 0 && data.audioChunks <= 70)) &&
+        (!('coverData' in data) || (data.coverData is string && data.coverData.size() <= 50000)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, adminId) {
+      return data.keys().hasAll(['uid', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'grantedBy', 'createdAt']) &&
+        data.uid == adminId &&
+        isValidId(data.uid) &&
+        isValidId(data.grantedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidChat(data, chatId) {
+      return data.keys().hasAll([
+          'id', 'type', 'title', 'description', 'avatarUrl', 'ownerId',
+          'isPublic', 'isEncrypted', 'lastMessageText', 'lastMessageSenderId',
+          'lastMessageAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'type', 'title', 'description', 'avatarUrl', 'ownerId',
+          'isPublic', 'isEncrypted', 'isVerified', 'pinnedMessageId', 'pinnedMessageText',
+          'autoDeleteSeconds', 'inviteCode', 'topicsEnabled', 'topics',
+          'botAntiLink', 'botWelcomeEnabled', 'botWelcomeText',
+          'boostCount', 'boostStarsTotal', 'lastBoostId',
+          'lastMessageText', 'lastMessageSenderId',
+          'lastMessageAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == chatId &&
+        isValidId(data.id) &&
+        data.type in ['saved', 'direct', 'group', 'channel'] &&
+        data.title is string && data.title.size() <= 80 &&
+        data.description is string && data.description.size() <= 250 &&
+        data.avatarUrl is string && data.avatarUrl.size() <= 200000 &&
+        isValidId(data.ownerId) &&
+        data.isPublic is bool &&
+        data.isEncrypted is bool &&
+        (!('isVerified' in data) || data.isVerified is bool) &&
+        (!('pinnedMessageId' in data) || (data.pinnedMessageId is string && data.pinnedMessageId.size() <= 128)) &&
+        (!('pinnedMessageText' in data) || (data.pinnedMessageText is string && data.pinnedMessageText.size() <= 160)) &&
+        (!('autoDeleteSeconds' in data) || data.autoDeleteSeconds in [0, 86400, 604800, 2592000]) &&
+        (!('inviteCode' in data) || data.inviteCode == '' || isValidInviteCode(data.inviteCode)) &&
+        (!('topicsEnabled' in data) || data.topicsEnabled is bool) &&
+        (!('topics' in data) || (data.topics is list && data.topics.size() <= 12 && (data.topics.size() == 0 || data.topics[0] is string))) &&
+        (!('botAntiLink' in data) || data.botAntiLink is bool) &&
+        (!('botWelcomeEnabled' in data) || data.botWelcomeEnabled is bool) &&
+        (!('botWelcomeText' in data) || (data.botWelcomeText is string && data.botWelcomeText.size() <= 240)) &&
+        (!('boostCount' in data) || (data.boostCount is int && data.boostCount >= 0 && data.boostCount <= 1000000)) &&
+        (!('boostStarsTotal' in data) || (data.boostStarsTotal is int && data.boostStarsTotal >= 0 && data.boostStarsTotal <= 100000000)) &&
+        (!('lastBoostId' in data) || (data.lastBoostId is string && data.lastBoostId.size() <= 128)) &&
+        data.lastMessageText is string && data.lastMessageText.size() <= 300 &&
+        data.lastMessageSenderId is string && data.lastMessageSenderId.size() <= 128 &&
+        data.lastMessageAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChannelBoost(data, chatId, boostId) {
+      return data.keys().hasAll(['id', 'chatId', 'uid', 'boosterName', 'boosterAvatar', 'starsSpent', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'chatId', 'uid', 'boosterName', 'boosterAvatar', 'starsSpent', 'createdAt']) &&
+        data.id == boostId &&
+        isValidId(data.id) &&
+        data.chatId == chatId &&
+        isValidId(data.chatId) &&
+        isValidId(data.uid) &&
+        data.boosterName is string && data.boosterName.size() >= 1 && data.boosterName.size() <= 64 &&
+        data.boosterAvatar is string && data.boosterAvatar.size() <= 200000 &&
+        data.starsSpent is int && data.starsSpent >= 1 && data.starsSpent <= 10000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidChatMember(data, memberId) {
+      return data.keys().hasAll(['uid', 'role', 'canPost', 'joinedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'role', 'canPost', 'joinedAt', 'lastReadAt', 'typingMode', 'typingAt', 'inviteCode'
+        ]) &&
+        data.uid == memberId &&
+        isValidId(data.uid) &&
+        data.role in ['owner', 'admin', 'member'] &&
+        data.canPost is bool &&
+        data.joinedAt is timestamp &&
+        (!('lastReadAt' in data) || data.lastReadAt is timestamp) &&
+        (!('typingMode' in data) || data.typingMode in ['none', 'typing', 'recording']) &&
+        (!('typingAt' in data) || data.typingAt is timestamp) &&
+        (!('inviteCode' in data) || isValidInviteCode(data.inviteCode));
+    }
+
+    function isValidUserChatInbox(data, chatId) {
+      return data.keys().hasAll([
+          'chatId', 'type', 'peerUid', 'title', 'avatarUrl',
+          'isPinned', 'isMuted', 'unreadCount', 'lastMessageText',
+          'lastMessageAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'chatId', 'type', 'peerUid', 'title', 'avatarUrl',
+          'isPinned', 'isMuted', 'isArchived', 'unreadCount', 'lastMessageText',
+          'lastMessageAt', 'updatedAt'
+        ]) &&
+        data.chatId == chatId &&
+        isValidId(data.chatId) &&
+        data.type in ['saved', 'direct', 'group', 'channel'] &&
+        data.peerUid is string && data.peerUid.size() <= 128 &&
+        data.title is string && data.title.size() <= 80 &&
+        data.avatarUrl is string && data.avatarUrl.size() <= 200000 &&
+        data.isPinned is bool &&
+        data.isMuted is bool &&
+        (!('isArchived' in data) || data.isArchived is bool) &&
+        data.unreadCount is int && data.unreadCount >= 0 && data.unreadCount <= 9999 &&
+        data.lastMessageText is string && data.lastMessageText.size() <= 300 &&
+        data.lastMessageAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, chatId, messageId) {
+      return data.keys().hasAll([
+          'id', 'chatId', 'senderId', 'senderName', 'text',
+          'attachmentType', 'attachmentName', 'attachmentMime', 'attachmentSize', 'attachmentData',
+          'replyToId', 'replyToText', 'replyToSender',
+          'isEncryptedPayload', 'isEdited', 'reactions', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'chatId', 'senderId', 'senderName', 'text',
+          'attachmentType', 'attachmentName', 'attachmentMime', 'attachmentSize', 'attachmentData',
+          'attachmentChunks', 'attachmentCover', 'isViewOnce', 'viewsCount', 'commentsCount',
+          'lastCommentActionId', 'lastCommentActionType',
+          'topicId', 'starReactionsTotal', 'unlockPriceStars', 'lockedPreviewText', 'unlocksCount',
+          'messageEffect',
+          'replyToId', 'replyToText', 'replyToSender',
+          'forwardedFrom', 'isSilent', 'pollOptions', 'pollAnonymous',
+          'pollMultiple', 'pollCorrectIndex', 'pollExplanation',
+          'isEncryptedPayload', 'isEdited', 'reactions', 'reactionMap', 'transcript', 'expiresAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == messageId &&
+        isValidId(data.id) &&
+        data.chatId == chatId &&
+        isValidId(data.chatId) &&
+        isValidId(data.senderId) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 64 &&
+        data.text is string && data.text.size() <= 4200 &&
+        data.attachmentType in ['none', 'image', 'file', 'voice', 'audio', 'poll', 'video_note', 'gift', 'dice', 'dice_duel', 'giveaway', 'boost', 'contact', 'bot'] &&
+        data.attachmentName is string && data.attachmentName.size() <= 160 &&
+        data.attachmentMime is string && data.attachmentMime.size() <= 120 &&
+        data.attachmentSize is int && data.attachmentSize >= 0 && data.attachmentSize <= 35000000 &&
+        data.attachmentData is string && data.attachmentData.size() <= 950000 &&
+        (!('attachmentChunks' in data) || (data.attachmentChunks is int && data.attachmentChunks >= 0 && data.attachmentChunks <= 70)) &&
+        (!('attachmentCover' in data) || (data.attachmentCover is string && data.attachmentCover.size() <= 50000)) &&
+        (!('isViewOnce' in data) || data.isViewOnce is bool) &&
+        (!('viewsCount' in data) || (data.viewsCount is int && data.viewsCount >= 0 && data.viewsCount <= 10000000)) &&
+        (!('commentsCount' in data) || (data.commentsCount is int && data.commentsCount >= 0 && data.commentsCount <= 1000000)) &&
+        (!('lastCommentActionId' in data) || (data.lastCommentActionId is string && data.lastCommentActionId.size() <= 128)) &&
+        (!('lastCommentActionType' in data) || data.lastCommentActionType in ['add', 'remove']) &&
+        (!('topicId' in data) || (data.topicId is string && data.topicId.size() <= 40)) &&
+        (!('starReactionsTotal' in data) || (data.starReactionsTotal is int && data.starReactionsTotal >= 0 && data.starReactionsTotal <= 100000000)) &&
+        (!('unlockPriceStars' in data) || (data.unlockPriceStars is int && data.unlockPriceStars >= 0 && data.unlockPriceStars <= 100000)) &&
+        (!('lockedPreviewText' in data) || (data.lockedPreviewText is string && data.lockedPreviewText.size() <= 160)) &&
+        (!('unlocksCount' in data) || (data.unlocksCount is int && data.unlocksCount >= 0 && data.unlocksCount <= 10000000)) &&
+        (!('messageEffect' in data) || data.messageEffect in ['hearts', 'snow', 'fireworks', 'confetti', 'sparkles']) &&
+        data.replyToId is string && data.replyToId.size() <= 128 &&
+        data.replyToText is string && data.replyToText.size() <= 160 &&
+        data.replyToSender is string && data.replyToSender.size() <= 64 &&
+        (!('forwardedFrom' in data) || (data.forwardedFrom is string && data.forwardedFrom.size() <= 80)) &&
+        (!('isSilent' in data) || data.isSilent is bool) &&
+        (!('pollOptions' in data) || (data.pollOptions is list && data.pollOptions.size() <= 8 && (data.pollOptions.size() == 0 || data.pollOptions[0] is string))) &&
+        (!('pollAnonymous' in data) || data.pollAnonymous is bool) &&
+        (!('pollMultiple' in data) || data.pollMultiple is bool) &&
+        (!('pollCorrectIndex' in data) || (data.pollCorrectIndex is int && data.pollCorrectIndex >= -1 && data.pollCorrectIndex <= 7)) &&
+        (!('pollExplanation' in data) || (data.pollExplanation is string && data.pollExplanation.size() <= 300)) &&
+        data.isEncryptedPayload is bool &&
+        data.isEdited is bool &&
+        data.reactions is list && data.reactions.size() <= 30 &&
+        (data.reactions.size() == 0 || data.reactions[0] is string) &&
+        (!('reactionMap' in data) || (data.reactionMap is map && data.reactionMap.size() <= 200)) &&
+        (!('transcript' in data) || (data.transcript is string && data.transcript.size() <= 4000)) &&
+        (!('expiresAt' in data) || (data.expiresAt is timestamp && data.expiresAt > data.createdAt)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChannelComment(data, chatId, messageId, commentId) {
+      return data.keys().hasAll([
+          'id', 'messageId', 'chatId', 'authorId', 'authorName',
+          'authorAvatar', 'authorVerified', 'text', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'messageId', 'chatId', 'authorId', 'authorName',
+          'authorAvatar', 'authorVerified', 'text', 'createdAt'
+        ]) &&
+        data.id == commentId &&
+        isValidId(data.id) &&
+        data.messageId == messageId &&
+        isValidId(data.messageId) &&
+        data.chatId == chatId &&
+        isValidId(data.chatId) &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 64 &&
+        data.authorAvatar is string && data.authorAvatar.size() <= 200000 &&
+        data.authorVerified is bool &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMessageViewReceipt(data, viewerId) {
+      return data.keys().hasAll(['uid', 'viewedAt']) &&
+        data.keys().hasOnly(['uid', 'viewedAt']) &&
+        data.uid == viewerId &&
+        isValidId(data.uid) &&
+        data.viewedAt is timestamp;
+    }
+
+    function isValidPollVote(data, voterId) {
+      return data.keys().hasAll(['uid', 'voterName', 'options', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'voterName', 'options', 'updatedAt']) &&
+        data.uid == voterId &&
+        isValidId(data.uid) &&
+        data.voterName is string && data.voterName.size() <= 64 &&
+        data.options is list && data.options.size() <= 8 &&
+        (data.options.size() == 0 || data.options[0] is int) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPostUnlock(data, userId) {
+      return data.keys().hasAll(['uid', 'paidStars', 'unlockedAt']) &&
+        data.keys().hasOnly(['uid', 'paidStars', 'unlockedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.paidStars is int && data.paidStars >= 0 && data.paidStars <= 100000 &&
+        data.unlockedAt is timestamp;
+    }
+
+    function isValidAttachmentChunk(data) {
+      return data.keys().hasAll(['index', 'data', 'senderId']) &&
+        data.keys().hasOnly(['index', 'data', 'senderId']) &&
+        data.index is int && data.index >= 0 && data.index <= 69 &&
+        data.data is string && data.data.size() >= 1 && data.data.size() <= 850000 &&
+        isValidId(data.senderId);
+    }
+
+    function isValidInviteLink(data, code) {
+      return data.keys().hasAll(['code', 'chatId', 'chatType', 'title', 'createdBy', 'isRevoked', 'createdAt']) &&
+        data.keys().hasOnly(['code', 'chatId', 'chatType', 'title', 'createdBy', 'label', 'maxUses', 'usesCount', 'expiresAt', 'isRevoked', 'createdAt']) &&
+        data.code == code &&
+        isValidInviteCode(data.code) &&
+        isValidId(data.chatId) &&
+        data.chatType in ['group', 'channel'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        isValidId(data.createdBy) &&
+        (!('label' in data) || (data.label is string && data.label.size() <= 40)) &&
+        (!('maxUses' in data) || (data.maxUses is int && data.maxUses >= 0 && data.maxUses <= 10000)) &&
+        (!('usesCount' in data) || (data.usesCount is int && data.usesCount >= 0 && data.usesCount <= 10000)) &&
+        (!('expiresAt' in data) || data.expiresAt is timestamp) &&
+        data.isRevoked is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStory(data, storyId) {
+      return data.keys().hasAll([
+          'id', 'authorId', 'authorName', 'authorAvatar', 'authorVerified',
+          'authorPremiumEmoji', 'mediaType', 'text', 'bgGradient', 'imageData',
+          'isPublic', 'viewsCount', 'createdAt', 'expiresAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'authorId', 'authorName', 'authorAvatar', 'authorVerified',
+          'authorPremiumEmoji', 'mediaType', 'text', 'bgGradient', 'imageData',
+          'videoData', 'videoChunks', 'isPublic', 'viewsCount', 'createdAt', 'expiresAt'
+        ]) &&
+        data.id == storyId &&
+        isValidId(data.id) &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 64 &&
+        data.authorAvatar is string && data.authorAvatar.size() <= 200000 &&
+        data.authorVerified is bool &&
+        data.authorPremiumEmoji is string && data.authorPremiumEmoji.size() <= 16 &&
+        data.mediaType in ['text', 'image', 'video'] &&
+        data.text is string && data.text.size() <= 300 &&
+        data.bgGradient is string && data.bgGradient.size() <= 100 &&
+        data.imageData is string && data.imageData.size() <= 500000 &&
+        (!('videoData' in data) || (data.videoData is string && data.videoData.size() <= 900000)) &&
+        (!('videoChunks' in data) || (data.videoChunks is int && data.videoChunks >= 0 && data.videoChunks <= 30)) &&
+        data.isPublic is bool &&
+        data.viewsCount is int && data.viewsCount >= 0 && data.viewsCount <= 100000 &&
+        data.createdAt is timestamp &&
+        data.expiresAt is timestamp && data.expiresAt > data.createdAt;
+    }
+
+    function isValidStoryView(data, viewerId) {
+      return data.keys().hasAll(['uid', 'viewerName', 'viewerAvatar', 'viewedAt']) &&
+        data.keys().hasOnly(['uid', 'viewerName', 'viewerAvatar', 'viewedAt']) &&
+        data.uid == viewerId &&
+        isValidId(data.uid) &&
+        data.viewerName is string && data.viewerName.size() >= 1 && data.viewerName.size() <= 64 &&
+        data.viewerAvatar is string && data.viewerAvatar.size() <= 200000 &&
+        data.viewedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data, announcementId) {
+      return data.keys().hasAll(['id', 'title', 'body', 'authorId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'title', 'body', 'authorId', 'createdAt']) &&
+        data.id == announcementId &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 1000 &&
+        isValidId(data.authorId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNftGift(data, giftId) {
+      return data.keys().hasAll([
+          'id', 'catalogId', 'title', 'emoji', 'rarity', 'backdrop',
+          'serialNumber', 'priceStars', 'ownerId', 'senderId', 'senderName',
+          'isAnonymous', 'message', 'isPinnedOnProfile', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'catalogId', 'title', 'emoji', 'rarity', 'backdrop',
+          'serialNumber', 'priceStars', 'ownerId', 'senderId', 'senderName',
+          'isAnonymous', 'message', 'isPinnedOnProfile',
+          'isListedForSale', 'listingPriceStars', 'upgradeLevel', 'inAuctionId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == giftId &&
+        isValidId(data.id) &&
+        data.catalogId is string && data.catalogId.size() >= 1 && data.catalogId.size() <= 48 &&
+        data.catalogId.matches('^[a-z0-9_\\-]+$') &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 60 &&
+        data.emoji is string && data.emoji.size() >= 1 && data.emoji.size() <= 16 &&
+        data.rarity in ['common', 'rare', 'epic', 'legendary', 'mythic'] &&
+        data.backdrop is string && data.backdrop.size() >= 1 && data.backdrop.size() <= 40 &&
+        data.serialNumber is int && data.serialNumber >= 1 && data.serialNumber <= 999999 &&
+        data.priceStars is int && data.priceStars <= 1000000 &&
+        (
+          (('upgradeLevel' in data && data.upgradeLevel is int && data.upgradeLevel > 0) && data.priceStars >= 15) ||
+          data.priceStars >= minPriceForRarity(data.rarity)
+        ) &&
+        isValidId(data.ownerId) &&
+        isValidId(data.senderId) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 64 &&
+        data.isAnonymous is bool &&
+        data.message is string && data.message.size() <= 200 &&
+        data.isPinnedOnProfile is bool &&
+        (!('isListedForSale' in data) || data.isListedForSale is bool) &&
+        (!('listingPriceStars' in data) || (data.listingPriceStars is int && data.listingPriceStars >= 0 && data.listingPriceStars <= 1000000)) &&
+        (!('upgradeLevel' in data) || (data.upgradeLevel is int && data.upgradeLevel >= 0 && data.upgradeLevel <= 5)) &&
+        (!('inAuctionId' in data) || (data.inAuctionId is string && data.inAuctionId.size() <= 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNftAuction(data, auctionId) {
+      return data.keys().hasAll([
+          'id', 'giftId', 'sellerId', 'sellerName', 'catalogId', 'title', 'emoji',
+          'rarity', 'backdrop', 'serialNumber', 'upgradeLevel', 'startPriceStars',
+          'highestBidStars', 'highestBidderId', 'highestBidderName', 'bidCount',
+          'escrowFunded', 'status', 'endsAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'giftId', 'sellerId', 'sellerName', 'catalogId', 'title', 'emoji',
+          'rarity', 'backdrop', 'serialNumber', 'upgradeLevel', 'startPriceStars',
+          'highestBidStars', 'highestBidderId', 'highestBidderName', 'bidCount',
+          'escrowFunded', 'status', 'endsAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == auctionId &&
+        isValidId(data.id) &&
+        isValidId(data.giftId) &&
+        isValidId(data.sellerId) &&
+        data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 64 &&
+        data.catalogId is string && data.catalogId.size() >= 1 && data.catalogId.size() <= 48 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 60 &&
+        data.emoji is string && data.emoji.size() >= 1 && data.emoji.size() <= 16 &&
+        data.rarity in ['common', 'rare', 'epic', 'legendary', 'mythic'] &&
+        data.backdrop is string && data.backdrop.size() >= 1 && data.backdrop.size() <= 40 &&
+        data.serialNumber is int && data.serialNumber >= 1 && data.serialNumber <= 999999 &&
+        data.upgradeLevel is int && data.upgradeLevel >= 0 && data.upgradeLevel <= 5 &&
+        data.startPriceStars is int && data.startPriceStars >= 5 && data.startPriceStars <= 1000000 &&
+        data.highestBidStars is int && data.highestBidStars >= 0 && data.highestBidStars <= 10000000 &&
+        data.highestBidderId is string && data.highestBidderId.size() <= 128 &&
+        data.highestBidderName is string && data.highestBidderName.size() <= 64 &&
+        data.bidCount is int && data.bidCount >= 0 && data.bidCount <= 10000 &&
+        data.escrowFunded is bool &&
+        data.status in ['active', 'settled', 'cancelled'] &&
+        data.endsAt is timestamp && data.endsAt > data.createdAt &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStarTransaction(data, txId) {
+      return data.keys().hasAll([
+          'id', 'fromUid', 'fromName', 'toUid', 'toName',
+          'amount', 'kind', 'catalogId', 'note', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'fromUid', 'fromName', 'toUid', 'toName',
+          'amount', 'kind', 'catalogId', 'note', 'createdAt'
+        ]) &&
+        data.id == txId &&
+        isValidId(data.id) &&
+        isValidId(data.fromUid) &&
+        data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 64 &&
+        isValidId(data.toUid) &&
+        data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 64 &&
+        data.amount is int && data.amount >= 0 && data.amount <= 100000000 &&
+        data.kind in [
+          'admin_grant', 'p2p_tip', 'nft_buy', 'nft_gift', 'nft_transfer',
+          'nft_market_buy', 'star_reaction', 'paid_post_unlock',
+          'giveaway_create', 'giveaway_win', 'duel_stake', 'duel_win',
+          'channel_boost', 'nft_upgrade', 'auction_bid', 'auction_refund',
+          'auction_sell', 'auction_win'
+        ] &&
+        data.catalogId is string && data.catalogId.size() <= 48 &&
+        data.note is string && data.note.size() <= 160 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidGiveaway(data, giveawayId) {
+      return data.keys().hasAll([
+          'id', 'chatId', 'chatTitle', 'chatType', 'creatorId', 'creatorName',
+          'title', 'prizeStars', 'winnersCount', 'totalEscrowStars', 'status',
+          'participantUids', 'participantsCount', 'winnerUids', 'claimedUids',
+          'endsAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'chatId', 'chatTitle', 'chatType', 'creatorId', 'creatorName',
+          'title', 'prizeStars', 'winnersCount', 'totalEscrowStars', 'status',
+          'participantUids', 'participantsCount', 'winnerUids', 'claimedUids',
+          'endsAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == giveawayId &&
+        isValidId(data.id) &&
+        isValidId(data.chatId) &&
+        data.chatTitle is string && data.chatTitle.size() >= 1 && data.chatTitle.size() <= 80 &&
+        data.chatType in ['group', 'channel'] &&
+        isValidId(data.creatorId) &&
+        data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 64 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.prizeStars is int && data.prizeStars >= 1 && data.prizeStars <= 100000 &&
+        data.winnersCount is int && data.winnersCount >= 1 && data.winnersCount <= 10 &&
+        data.totalEscrowStars is int && data.totalEscrowStars == data.prizeStars * data.winnersCount &&
+        data.status in ['active', 'ended'] &&
+        data.participantUids is list && data.participantUids.size() <= 200 &&
+        (data.participantUids.size() == 0 || data.participantUids[0] is string) &&
+        data.participantsCount is int && data.participantsCount >= 0 && data.participantsCount <= 200 &&
+        data.winnerUids is list && data.winnerUids.size() <= 10 &&
+        (data.winnerUids.size() == 0 || data.winnerUids[0] is string) &&
+        data.claimedUids is list && data.claimedUids.size() <= 10 &&
+        (data.claimedUids.size() == 0 || data.claimedUids[0] is string) &&
+        data.endsAt is timestamp && data.endsAt > data.createdAt &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDiceDuel(data, duelId) {
+      return data.keys().hasAll([
+          'id', 'chatId', 'creatorId', 'creatorName', 'emoji', 'stakeStars',
+          'creatorRoll', 'challengerId', 'challengerName', 'challengerRoll',
+          'winnerId', 'status', 'claimedByCreator', 'claimedByChallenger',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'chatId', 'creatorId', 'creatorName', 'emoji', 'stakeStars',
+          'creatorRoll', 'challengerId', 'challengerName', 'challengerRoll',
+          'winnerId', 'status', 'claimedByCreator', 'claimedByChallenger',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == duelId &&
+        isValidId(data.id) &&
+        isValidId(data.chatId) &&
+        isValidId(data.creatorId) &&
+        data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 64 &&
+        data.emoji in ['🎲', '🎯', '🎳', '🎰', '⚽'] &&
+        data.stakeStars is int && data.stakeStars >= 0 && data.stakeStars <= 50000 &&
+        data.creatorRoll is int && data.creatorRoll >= 1 && data.creatorRoll <= 64 &&
+        data.challengerId is string && data.challengerId.size() <= 128 &&
+        data.challengerName is string && data.challengerName.size() <= 64 &&
+        data.challengerRoll is int && data.challengerRoll >= 0 && data.challengerRoll <= 64 &&
+        data.winnerId is string && data.winnerId.size() <= 128 &&
+        data.status in ['open', 'settled'] &&
+        data.claimedByCreator is bool &&
+        data.claimedByChallenger is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1A. Public User Profile Projections (Privacy enforced at DB level, zero PII or balances)
+    match /publicProfiles/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isAdmin() || (isSignedIn() && resource.data.isPublicDirectory == true);
+      allow create, update: if isValidId(userId) &&
+        isVerifiedEmail() &&
+        (isOwner(userId) || isAdmin()) &&
+        isValidPublicProfile(incoming(), userId) &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/users/$(userId)) &&
+        incoming().username == getAfter(/databases/$(database)/documents/users/$(userId)).data.username &&
+        incoming().isVerified == getAfter(/databases/$(database)/documents/users/$(userId)).data.isVerified &&
+        incoming().isBanned == getAfter(/databases/$(database)/documents/users/$(userId)).data.isBanned &&
+        incoming().isPublicDirectory == getAfter(/databases/$(database)/documents/users/$(userId)).data.isPublicDirectory &&
+        (
+          !('privacyPhoto' in getAfter(/databases/$(database)/documents/users/$(userId)).data) ||
+          getAfter(/databases/$(database)/documents/users/$(userId)).data.privacyPhoto != 'nobody' ||
+          incoming().avatarUrl == ''
+        ) &&
+        (
+          !('privacyBirthday' in getAfter(/databases/$(database)/documents/users/$(userId)).data) ||
+          getAfter(/databases/$(database)/documents/users/$(userId)).data.privacyBirthday != 'nobody' ||
+          incoming().birthday == ''
+        ) &&
+        (
+          !('privacyLastSeen' in getAfter(/databases/$(database)/documents/users/$(userId)).data) ||
+          getAfter(/databases/$(database)/documents/users/$(userId)).data.privacyLastSeen != 'nobody' ||
+          (incoming().lastSeenHidden == true && incoming().lastSeen == timestamp.date(1970, 1, 1))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 1B. User Profiles (Readable by signed-in users for profile/bio/birthday/stars/chat;
+    // email & passcode metadata remain strictly isolated in /users/{userId}/private/info)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isAdmin() || (isSignedIn() && resource.data.isPublicDirectory == true);
+      allow create: if isValidId(userId) &&
+        isVerifiedEmail() &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().lastSeen == request.time &&
+        (isAdmin() || (incoming().isVerified == false && incoming().isBanned == false && currentStars(incoming()) == 0));
+      allow update: if isValidId(userId) &&
+        isVerifiedEmail() &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().isVerified == existing().isVerified &&
+            incoming().isBanned == existing().isBanned &&
+            currentStars(incoming()) == currentStars(existing()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'username', 'bio', 'birthday', 'avatarUrl',
+              'isPremiumDemo', 'premiumEmoji', 'accentColor',
+              'featuredGiftEmoji', 'featuredGiftTitle', 'profileThemeBackdrop',
+              'profileMusicTrackId', 'profileMusicTitle', 'profileMusicArtist', 'profileMusicDuration', 'profileMusicCover',
+              'isPublicDirectory', 'privacyLastSeen', 'privacyPhoto',
+              'privacyForward', 'privacyBirthday', 'lastSeen', 'updatedAt'
+            ])
+          ) ||
+          (
+            isOwner(userId) &&
+            isNotBanned() &&
+            incoming().isVerified == existing().isVerified &&
+            incoming().isBanned == existing().isBanned &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['starsBalance', 'updatedAt']) &&
+            'starsBalance' in incoming() &&
+            incoming().starsBalance is int &&
+            incoming().starsBalance >= 0 &&
+            incoming().starsBalance < currentStars(existing())
+          ) ||
+          (
+            isOwner(userId) &&
+            isNotBanned() &&
+            incoming().isVerified == existing().isVerified &&
+            incoming().isBanned == existing().isBanned &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['starsBalance', 'lastClaimRef', 'updatedAt']) &&
+            'lastClaimRef' in incoming() &&
+            incoming().lastClaimRef is string &&
+            incoming().lastClaimRef.matches('^giveaway_[a-zA-Z0-9_\\-]+$') &&
+            (!('lastClaimRef' in existing()) || incoming().lastClaimRef != existing().lastClaimRef) &&
+            exists(/databases/$(database)/documents/giveaways/$(incoming().lastClaimRef.replace('^giveaway_', ''))) &&
+            !(userId in get(/databases/$(database)/documents/giveaways/$(incoming().lastClaimRef.replace('^giveaway_', ''))).data.claimedUids) &&
+            userId in getAfter(/databases/$(database)/documents/giveaways/$(incoming().lastClaimRef.replace('^giveaway_', ''))).data.claimedUids &&
+            userId in get(/databases/$(database)/documents/giveaways/$(incoming().lastClaimRef.replace('^giveaway_', ''))).data.winnerUids &&
+            incoming().starsBalance == currentStars(existing()) +
+              get(/databases/$(database)/documents/giveaways/$(incoming().lastClaimRef.replace('^giveaway_', ''))).data.prizeStars
+          ) ||
+          (
+            isOwner(userId) &&
+            isNotBanned() &&
+            incoming().isVerified == existing().isVerified &&
+            incoming().isBanned == existing().isBanned &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['starsBalance', 'lastClaimRef', 'updatedAt']) &&
+            'lastClaimRef' in incoming() &&
+            incoming().lastClaimRef is string &&
+            incoming().lastClaimRef.matches('^duel_[a-zA-Z0-9_\\-]+$') &&
+            (!('lastClaimRef' in existing()) || incoming().lastClaimRef != existing().lastClaimRef) &&
+            existsAfter(/databases/$(database)/documents/users/$(userId)/claims/$(incoming().lastClaimRef)) &&
+            !exists(/databases/$(database)/documents/users/$(userId)/claims/$(incoming().lastClaimRef)) &&
+            exists(/databases/$(database)/documents/diceDuels/$(incoming().lastClaimRef.replace('^duel_', ''))) &&
+            get(/databases/$(database)/documents/diceDuels/$(incoming().lastClaimRef.replace('^duel_', ''))).data.status == 'settled' &&
+            get(/databases/$(database)/documents/diceDuels/$(incoming().lastClaimRef.replace('^duel_', ''))).data.stakeStars > 0 &&
+            (
+              (
+                userId == get(/databases/$(database)/documents/diceDuels/$(incoming().lastClaimRef.replace('^duel_', ''))).data.creatorId &&
+                !get(/databases/$(database)/documents/diceDuels/$(incoming().lastClaimRef.replace('^duel_', ''))).data.claimedByCreator &&
+                getAfter(/databases/$(database)/documents/diceDuels/$(incoming().lastClaimRef.replace('^duel_', ''))).data.claimedByCreator
+              ) ||
+              (
+                userId == get(/databases/$(database)/documents/diceDuels/$(incoming().lastClaimRef.replace('^duel_', ''))).data.challengerId &&
+                !get(/databases/$(database)/documents/diceDuels/$(incoming().lastClaimRef.replace('^duel_', ''))).data.claimedByChallenger &&
+                getAfter(/databases/$(database)/documents/diceDuels/$(incoming().lastClaimRef.replace('^duel_', ''))).data.claimedByChallenger
+              )
+            ) &&
+            (
+              (
+                get(/databases/$(database)/documents/diceDuels/$(incoming().lastClaimRef.replace('^duel_', ''))).data.winnerId == userId &&
+                incoming().starsBalance == currentStars(existing()) +
+                  (get(/databases/$(database)/documents/diceDuels/$(incoming().lastClaimRef.replace('^duel_', ''))).data.stakeStars * 2)
+              ) ||
+              (
+                get(/databases/$(database)/documents/diceDuels/$(incoming().lastClaimRef.replace('^duel_', ''))).data.winnerId == 'draw' &&
+                incoming().starsBalance == currentStars(existing()) +
+                  get(/databases/$(database)/documents/diceDuels/$(incoming().lastClaimRef.replace('^duel_', ''))).data.stakeStars
+              )
+            )
+          ) ||
+          (
+            !isOwner(userId) &&
+            isNotBanned() &&
+            incoming().isVerified == existing().isVerified &&
+            incoming().isBanned == existing().isBanned &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['starsBalance', 'updatedAt']) &&
+            'starsBalance' in incoming() &&
+            incoming().starsBalance is int &&
+            incoming().starsBalance > currentStars(existing()) &&
+            exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) ==
+              currentStars(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) -
+                (incoming().starsBalance - currentStars(existing())) &&
+            currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) >= 0
+          ) ||
+          (
+            isNotBanned() &&
+            incoming().isVerified == existing().isVerified &&
+            incoming().isBanned == existing().isBanned &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['starsBalance', 'lastClaimRef', 'updatedAt']) &&
+            'lastClaimRef' in incoming() &&
+            incoming().lastClaimRef is string &&
+            incoming().lastClaimRef.matches('^auction_refund_[a-zA-Z0-9_\\-]+_[0-9]+$') &&
+            (!('lastClaimRef' in existing()) || incoming().lastClaimRef != existing().lastClaimRef) &&
+            exists(/databases/$(database)/documents/nftAuctions/$(incoming().lastClaimRef.replace('^auction_refund_', '').replace('_[0-9]+$', ''))) &&
+            get(/databases/$(database)/documents/nftAuctions/$(incoming().lastClaimRef.replace('^auction_refund_', '').replace('_[0-9]+$', ''))).data.highestBidderId == userId &&
+            get(/databases/$(database)/documents/nftAuctions/$(incoming().lastClaimRef.replace('^auction_refund_', '').replace('_[0-9]+$', ''))).data.escrowFunded == true &&
+            getAfter(/databases/$(database)/documents/nftAuctions/$(incoming().lastClaimRef.replace('^auction_refund_', '').replace('_[0-9]+$', ''))).data.highestBidderId != userId &&
+            getAfter(/databases/$(database)/documents/nftAuctions/$(incoming().lastClaimRef.replace('^auction_refund_', '').replace('_[0-9]+$', ''))).data.bidCount ==
+              get(/databases/$(database)/documents/nftAuctions/$(incoming().lastClaimRef.replace('^auction_refund_', '').replace('_[0-9]+$', ''))).data.bidCount + 1 &&
+            incoming().starsBalance == currentStars(existing()) +
+              get(/databases/$(database)/documents/nftAuctions/$(incoming().lastClaimRef.replace('^auction_refund_', '').replace('_[0-9]+$', ''))).data.highestBidStars
+          ) ||
+          (
+            isNotBanned() &&
+            incoming().isVerified == existing().isVerified &&
+            incoming().isBanned == existing().isBanned &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['starsBalance', 'lastClaimRef', 'updatedAt']) &&
+            'lastClaimRef' in incoming() &&
+            incoming().lastClaimRef is string &&
+            incoming().lastClaimRef.matches('^auction_sell_[a-zA-Z0-9_\\-]+$') &&
+            (!('lastClaimRef' in existing()) || incoming().lastClaimRef != existing().lastClaimRef) &&
+            exists(/databases/$(database)/documents/nftAuctions/$(incoming().lastClaimRef.replace('^auction_sell_', ''))) &&
+            get(/databases/$(database)/documents/nftAuctions/$(incoming().lastClaimRef.replace('^auction_sell_', ''))).data.sellerId == userId &&
+            get(/databases/$(database)/documents/nftAuctions/$(incoming().lastClaimRef.replace('^auction_sell_', ''))).data.status == 'active' &&
+            get(/databases/$(database)/documents/nftAuctions/$(incoming().lastClaimRef.replace('^auction_sell_', ''))).data.bidCount > 0 &&
+            getAfter(/databases/$(database)/documents/nftAuctions/$(incoming().lastClaimRef.replace('^auction_sell_', ''))).data.status == 'settled' &&
+            incoming().starsBalance == currentStars(existing()) +
+              get(/databases/$(database)/documents/nftAuctions/$(incoming().lastClaimRef.replace('^auction_sell_', ''))).data.highestBidStars
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Isolated PII subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && docId == 'info' &&
+          isVerifiedEmail() &&
+          isOwner(userId) &&
+          isValidUserPrivateInfo(incoming(), userId) &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && docId == 'info' &&
+          isVerifiedEmail() &&
+          isValidUserPrivateInfo(incoming(), userId) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'passcodeEnabled', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+
+      // Immutable Reward/Payout Idempotency Claims
+      match /claims/{claimId} {
+        allow get: if isValidId(userId) && isValidId(claimId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(claimId) &&
+          isVerifiedEmail() &&
+          isNotBanned() &&
+          isOwner(userId) &&
+          isValidClaimRecord(incoming(), claimId) &&
+          incoming().claimedAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // Per-user Chat Inbox
+      match /chats/{chatId} {
+        allow get: if isValidId(userId) && isValidId(chatId) && (
+          isOwner(userId) ||
+          isAdmin() ||
+          (
+            isChatMember(chatId) &&
+            exists(/databases/$(database)/documents/chats/$(chatId)) &&
+            get(/databases/$(database)/documents/chats/$(chatId)).data.type == 'direct' &&
+            exists(/databases/$(database)/documents/chats/$(chatId)/members/$(userId))
+          )
+        );
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(chatId) &&
+          isVerifiedEmail() &&
+          isValidUserChatInbox(incoming(), chatId) &&
+          incoming().lastMessageAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isOwner(userId) ||
+            isAdmin() ||
+            (
+              existsAfter(/databases/$(database)/documents/chats/$(chatId)/members/$(userId)) &&
+              existsAfter(/databases/$(database)/documents/chats/$(chatId)/members/$(request.auth.uid))
+            )
+          );
+        allow update: if isValidId(userId) && isValidId(chatId) &&
+          isVerifiedEmail() &&
+          isValidUserChatInbox(incoming(), chatId) &&
+          incoming().chatId == existing().chatId &&
+          incoming().type == existing().type &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'avatarUrl', 'isPinned', 'isMuted', 'isArchived',
+                'unreadCount', 'lastMessageText', 'lastMessageAt', 'updatedAt'
+              ])
+            ) ||
+            (
+              isChatMember(chatId) &&
+              exists(/databases/$(database)/documents/chats/$(chatId)/members/$(userId)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'unreadCount', 'lastMessageText', 'lastMessageAt', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(userId) && isValidId(chatId) && (
+          isOwner(userId) ||
+          isAdmin() ||
+          (
+            isChatMember(chatId) &&
+            exists(/databases/$(database)/documents/chats/$(chatId)) &&
+            get(/databases/$(database)/documents/chats/$(chatId)).data.type == 'direct' &&
+            exists(/databases/$(database)/documents/chats/$(chatId)/members/$(userId))
+          )
+        );
+      }
+
+      // User Profile Music Tracks & Chunks
+      match /profileMusic/{trackId} {
+        allow get: if isValidId(userId) && isValidId(trackId) && isSignedIn();
+        allow list: if isValidId(userId) && isSignedIn();
+        allow create: if isValidId(userId) && isValidId(trackId) &&
+          isVerifiedEmail() &&
+          isNotBanned() &&
+          isOwner(userId) &&
+          isValidProfileMusicTrack(incoming(), userId, trackId) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(trackId) && (isOwner(userId) || isAdmin());
+
+        match /chunks/{chunkId} {
+          allow get: if isValidId(userId) && isValidId(trackId) && isValidId(chunkId) && isSignedIn();
+          allow list: if isValidId(userId) && isValidId(trackId) && isSignedIn();
+          allow create: if isValidId(userId) && isValidId(trackId) && isValidId(chunkId) &&
+            isVerifiedEmail() &&
+            isNotBanned() &&
+            isOwner(userId) &&
+            isValidAttachmentChunk(incoming()) &&
+            incoming().senderId == request.auth.uid &&
+            (
+              exists(/databases/$(database)/documents/users/$(userId)/profileMusic/$(trackId)) ||
+              existsAfter(/databases/$(database)/documents/users/$(userId)/profileMusic/$(trackId))
+            );
+          allow update: if false;
+          allow delete: if isValidId(userId) && isValidId(trackId) && isValidId(chunkId) && (
+            isOwner(userId) || isAdmin()
+          );
+        }
+      }
+    }
+
+    // 2. Username Lookup Registry
+    match /usernames/{username} {
+      allow get: if isValidUsername(username) && isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isValidUsername(username) &&
+        isVerifiedEmail() &&
+        isValidUsernameMapping(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidUsername(username) && (
+        isAdmin() ||
+        (isVerifiedEmail() && existing().uid == request.auth.uid)
+      );
+    }
+
+    // 3. Admins Registry (Protected RBAC)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId) &&
+        isAdmin() &&
+        isValidAdminRecord(incoming(), adminId) &&
+        incoming().grantedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(adminId) && isAdmin() && adminId != request.auth.uid;
+    }
+
+    // 4. Chats, Members, and Messages
+    match /chats/{chatId} {
+      allow get: if isValidId(chatId) && isSignedIn() && (
+        isAdmin() ||
+        resource == null ||
+        resource.data.isPublic == true ||
+        isChatMember(chatId)
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.isPublic == true);
+      allow create: if isValidId(chatId) &&
+        isVerifiedEmail() &&
+        isNotBanned() &&
+        isValidChat(incoming(), chatId) &&
+        incoming().ownerId == request.auth.uid &&
+        (isAdmin() || !('isVerified' in incoming()) || incoming().isVerified == false) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().lastMessageAt == request.time;
+      allow update: if isValidId(chatId) &&
+        isVerifiedEmail() &&
+        isNotBanned() &&
+        isValidChat(incoming(), chatId) &&
+        incoming().id == existing().id &&
+        incoming().type == existing().type &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isChatAdminOrOwner(chatId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'avatarUrl', 'isPublic', 'isEncrypted',
+              'pinnedMessageId', 'pinnedMessageText', 'autoDeleteSeconds',
+              'inviteCode', 'topicsEnabled', 'topics',
+              'botAntiLink', 'botWelcomeEnabled', 'botWelcomeText', 'updatedAt'
+            ])
+          ) ||
+          (
+            isChatMember(chatId) &&
+            existing().type == 'direct' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'autoDeleteSeconds', 'isEncrypted', 'updatedAt'
+            ])
+          ) ||
+          (
+            isChatMember(chatId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
+              'pinnedMessageId', 'pinnedMessageText', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().type in ['group', 'channel'] &&
+            (isChatMember(chatId) || existing().isPublic == true) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'boostCount', 'boostStarsTotal', 'lastBoostId', 'updatedAt'
+            ]) &&
+            'lastBoostId' in incoming() &&
+            isValidId(incoming().lastBoostId) &&
+            existsAfter(/databases/$(database)/documents/chats/$(chatId)/boosts/$(incoming().lastBoostId)) &&
+            incoming().boostCount == (('boostCount' in existing() && existing().boostCount is int) ? existing().boostCount + 1 : 1) &&
+            incoming().boostStarsTotal == (('boostStarsTotal' in existing() && existing().boostStarsTotal is int) ? existing().boostStarsTotal : 0) +
+              getAfter(/databases/$(database)/documents/chats/$(chatId)/boosts/$(incoming().lastBoostId)).data.starsSpent
+          )
+        );
+      allow delete: if isValidId(chatId) && (isChatOwner(chatId) || isAdmin());
+
+      match /boosts/{boostId} {
+        allow get: if isValidId(chatId) && isValidId(boostId) && isSignedIn() && (
+          isAdmin() ||
+          isChatMember(chatId) ||
+          get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true
+        );
+        allow list: if isValidId(chatId) && isSignedIn() && (
+          isAdmin() ||
+          isChatMember(chatId) ||
+          get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true
+        );
+        allow create: if isValidId(chatId) && isValidId(boostId) &&
+          isVerifiedEmail() &&
+          isNotBanned() &&
+          isValidChannelBoost(incoming(), chatId, boostId) &&
+          incoming().uid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (
+            isAdmin() ||
+            isChatMember(chatId) ||
+            get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true
+          ) &&
+          (
+            isAdmin() ||
+            (
+              exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+              currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) ==
+                currentStars(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) - incoming().starsSpent &&
+              currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) >= 0
+            )
+          );
+        allow update: if false;
+        allow delete: if isValidId(chatId) && isValidId(boostId) && (isAdmin() || isChatOwner(chatId));
+      }
+
+      match /members/{memberId} {
+        allow get: if isValidId(chatId) && isValidId(memberId) && isSignedIn() && (
+          isOwner(memberId) ||
+          isAdmin() ||
+          isChatMember(chatId) ||
+          (exists(/databases/$(database)/documents/chats/$(chatId)) && get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true)
+        );
+        allow list: if isSignedIn() && (
+          isAdmin() ||
+          resource.data.uid == request.auth.uid ||
+          isChatMember(chatId)
+        );
+        allow create: if isValidId(chatId) && isValidId(memberId) &&
+          isVerifiedEmail() &&
+          isNotBanned() &&
+          isValidChatMember(incoming(), memberId) &&
+          incoming().joinedAt == request.time && (
+            isAdmin() ||
+            isChatOwner(chatId) ||
+            (
+              memberId == request.auth.uid &&
+              incoming().role == 'member' &&
+              getAfter(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true &&
+              incoming().canPost == (getAfter(/databases/$(database)/documents/chats/$(chatId)).data.type == 'group')
+            ) ||
+            (
+              memberId == request.auth.uid &&
+              incoming().role == 'member' &&
+              'inviteCode' in incoming() &&
+              isValidInviteCode(incoming().inviteCode) &&
+              exists(/databases/$(database)/documents/invites/$(incoming().inviteCode)) &&
+              exists(/databases/$(database)/documents/chats/$(chatId)) &&
+              get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.chatId == chatId &&
+              get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.chatType == get(/databases/$(database)/documents/chats/$(chatId)).data.type &&
+              get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.isRevoked == false &&
+              (
+                !('maxUses' in get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data) ||
+                get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.maxUses == 0 ||
+                (
+                  ('usesCount' in get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data
+                    ? get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.usesCount
+                    : 0) < get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.maxUses
+                )
+              ) &&
+              (
+                !('expiresAt' in get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data) ||
+                get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.expiresAt > request.time
+              ) &&
+              getAfter(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.usesCount ==
+                (('usesCount' in get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data &&
+                  get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.usesCount is int)
+                  ? get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.usesCount
+                  : 0) + 1 &&
+              incoming().canPost == (get(/databases/$(database)/documents/chats/$(chatId)).data.type == 'group')
+            ) ||
+            (
+              getAfter(/databases/$(database)/documents/chats/$(chatId)).data.ownerId == request.auth.uid &&
+              getAfter(/databases/$(database)/documents/chats/$(chatId)).data.type in ['saved', 'direct', 'group', 'channel'] &&
+              (getAfter(/databases/$(database)/documents/chats/$(chatId)).data.type != 'saved' || memberId == request.auth.uid)
+            )
+          );
+        allow update: if isValidId(chatId) && isValidId(memberId) &&
+          isVerifiedEmail() &&
+          isValidChatMember(incoming(), memberId) &&
+          incoming().uid == existing().uid &&
+          incoming().joinedAt == existing().joinedAt && (
+            (
+              (isAdmin() || isChatOwner(chatId)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['role', 'canPost']) &&
+              (incoming().role != 'owner' || isChatOwner(chatId) && memberId == get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId || isAdmin())
+            ) ||
+            (
+              isOwner(memberId) &&
+              isChatMember(chatId) &&
+              incoming().role == existing().role &&
+              incoming().canPost == existing().canPost &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['lastReadAt', 'typingMode', 'typingAt']) &&
+              (!('lastReadAt' in incoming()) || incoming().lastReadAt == request.time || ('lastReadAt' in existing() && incoming().lastReadAt == existing().lastReadAt)) &&
+              (!('typingAt' in incoming()) || incoming().typingAt == request.time || ('typingAt' in existing() && incoming().typingAt == existing().typingAt))
+            )
+          );
+        allow delete: if isValidId(chatId) && isValidId(memberId) && (
+          isOwner(memberId) || isChatOwner(chatId) || isAdmin()
+        );
+      }
+
+      match /messages/{messageId} {
+        allow get: if isValidId(chatId) && isValidId(messageId) && isSignedIn() && (
+          isAdmin() ||
+          isChatMember(chatId) ||
+          get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true
+        );
+        allow list: if isSignedIn() && (
+          isAdmin() ||
+          isChatMember(chatId) ||
+          get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true
+        );
+        allow create: if isValidId(chatId) && isValidId(messageId) &&
+          isVerifiedEmail() &&
+          isNotBanned() &&
+          isValidChatMessage(incoming(), chatId, messageId) &&
+          incoming().senderId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (
+              isChatMember(chatId) &&
+              get(/databases/$(database)/documents/chats/$(chatId)/members/$(request.auth.uid)).data.canPost == true
+            )
+          );
+        allow update: if isValidId(chatId) && isValidId(messageId) &&
+          isVerifiedEmail() &&
+          isNotBanned() &&
+          isValidChatMessage(incoming(), chatId, messageId) &&
+          incoming().id == existing().id &&
+          incoming().chatId == existing().chatId &&
+          incoming().senderId == existing().senderId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            (
+              (isAdmin() || (existing().senderId == request.auth.uid && isChatMember(chatId))) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['text', 'isEdited', 'updatedAt'])
+            ) ||
+            (
+              isAdmin() &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt'])
+            ) ||
+            (
+              (isChatMember(chatId) || get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['reactionMap', 'updatedAt']) &&
+              'reactionMap' in incoming() &&
+              incoming().reactionMap is map &&
+              incoming().reactionMap.size() <= 200 &&
+              (
+                (!('reactionMap' in existing()) && incoming().reactionMap.keys().hasOnly([request.auth.uid])) ||
+                ('reactionMap' in existing() && incoming().reactionMap.diff(existing().reactionMap).affectedKeys().hasOnly([request.auth.uid]))
+              ) &&
+              (
+                !(request.auth.uid in incoming().reactionMap) ||
+                (incoming().reactionMap[request.auth.uid] is string &&
+                 incoming().reactionMap[request.auth.uid].size() >= 1 &&
+                 incoming().reactionMap[request.auth.uid].size() <= 16)
+              )
+            ) ||
+            (
+              (isChatMember(chatId) || get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount', 'updatedAt']) &&
+              existsAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)/views/$(request.auth.uid)) &&
+              (
+                (!('viewsCount' in existing()) && incoming().viewsCount == 1) ||
+                ('viewsCount' in existing() && incoming().viewsCount == existing().viewsCount + 1)
+              )
+            ) ||
+            (
+              (isAdmin() || isChatMember(chatId) || get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'lastCommentActionId', 'lastCommentActionType', 'updatedAt']) &&
+              'lastCommentActionId' in incoming() &&
+              isValidId(incoming().lastCommentActionId) &&
+              'lastCommentActionType' in incoming() &&
+              (
+                (
+                  incoming().lastCommentActionType == 'add' &&
+                  !exists(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)/comments/$(incoming().lastCommentActionId)) &&
+                  existsAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)/comments/$(incoming().lastCommentActionId)) &&
+                  (
+                    (!('commentsCount' in existing()) && incoming().commentsCount == 1) ||
+                    ('commentsCount' in existing() && incoming().commentsCount == existing().commentsCount + 1)
+                  )
+                ) ||
+                (
+                  incoming().lastCommentActionType == 'remove' &&
+                  exists(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)/comments/$(incoming().lastCommentActionId)) &&
+                  !existsAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)/comments/$(incoming().lastCommentActionId)) &&
+                  ('commentsCount' in existing() && existing().commentsCount is int && existing().commentsCount > 0 && incoming().commentsCount == existing().commentsCount - 1)
+                )
+              )
+            ) ||
+            (
+              (isAdmin() || isChatMember(chatId) || get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['starReactionsTotal', 'updatedAt']) &&
+              'starReactionsTotal' in incoming() &&
+              incoming().starReactionsTotal is int &&
+              incoming().starReactionsTotal > (('starReactionsTotal' in existing() && existing().starReactionsTotal is int) ? existing().starReactionsTotal : 0) &&
+              incoming().starReactionsTotal - (('starReactionsTotal' in existing() && existing().starReactionsTotal is int) ? existing().starReactionsTotal : 0) <= 1000 &&
+              (
+                isAdmin() ||
+                (
+                  existing().senderId != request.auth.uid &&
+                  exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                  exists(/databases/$(database)/documents/users/$(existing().senderId)) &&
+                  currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) ==
+                    currentStars(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) -
+                      (incoming().starReactionsTotal - (('starReactionsTotal' in existing() && existing().starReactionsTotal is int) ? existing().starReactionsTotal : 0)) &&
+                  currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) >= 0 &&
+                  currentStars(getAfter(/databases/$(database)/documents/users/$(existing().senderId)).data) ==
+                    currentStars(get(/databases/$(database)/documents/users/$(existing().senderId)).data) +
+                      (incoming().starReactionsTotal - (('starReactionsTotal' in existing() && existing().starReactionsTotal is int) ? existing().starReactionsTotal : 0))
+                )
+              )
+            ) ||
+            (
+              (isAdmin() || isChatMember(chatId) || get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['unlocksCount', 'updatedAt']) &&
+              existsAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)/unlocks/$(request.auth.uid)) &&
+              (
+                (!('unlocksCount' in existing()) && incoming().unlocksCount == 1) ||
+                ('unlocksCount' in existing() && incoming().unlocksCount == existing().unlocksCount + 1)
+              )
+            ) ||
+            (
+              (isAdmin() || isChatMember(chatId) || get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['transcript', 'updatedAt']) &&
+              existing().attachmentType == 'voice' &&
+              existing().isEncryptedPayload == false &&
+              !(existing().attachmentData.matches('^E2EE_MEDIA:.*')) &&
+              (!('transcript' in existing()) || existing().transcript == '') &&
+              'transcript' in incoming() &&
+              incoming().transcript is string &&
+              incoming().transcript.size() >= 1 &&
+              incoming().transcript.size() <= 4000
+            )
+          );
+        allow delete: if isValidId(chatId) && isValidId(messageId) && (
+          isAdmin() ||
+          (isChatMember(chatId) && (
+            existing().senderId == request.auth.uid ||
+            get(/databases/$(database)/documents/chats/$(chatId)).data.type == 'direct'
+          )) ||
+          isChatOwner(chatId)
+        );
+
+        match /comments/{commentId} {
+          allow get: if isValidId(chatId) && isValidId(messageId) && isValidId(commentId) && isSignedIn() && (
+            isAdmin() ||
+            isChatMember(chatId) ||
+            get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true
+          );
+          allow list: if isValidId(chatId) && isValidId(messageId) && isSignedIn() && (
+            isAdmin() ||
+            isChatMember(chatId) ||
+            get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true
+          );
+          allow create: if isValidId(chatId) && isValidId(messageId) && isValidId(commentId) &&
+            isVerifiedEmail() &&
+            isNotBanned() &&
+            isValidChannelComment(incoming(), chatId, messageId, commentId) &&
+            incoming().authorId == request.auth.uid &&
+            incoming().createdAt == request.time &&
+            exists(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)) &&
+            getAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data.lastCommentActionId == commentId &&
+            getAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data.lastCommentActionType == 'add' && (
+              isAdmin() ||
+              isChatMember(chatId) ||
+              get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true
+            );
+          allow update: if false;
+          allow delete: if isValidId(chatId) && isValidId(messageId) && isValidId(commentId) && (
+            isAdmin() ||
+            (
+              (existing().authorId == request.auth.uid || isChatOwner(chatId)) &&
+              (
+                !existsAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)) ||
+                (
+                  getAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data.lastCommentActionId == commentId &&
+                  getAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data.lastCommentActionType == 'remove'
+                )
+              )
+            )
+          );
+        }
+
+        match /views/{viewerId} {
+          allow get: if isValidId(chatId) && isValidId(messageId) && isValidId(viewerId) && isSignedIn() && (
+            isOwner(viewerId) ||
+            isAdmin() ||
+            isChatOwner(chatId)
+          );
+          allow list: if isValidId(chatId) && isValidId(messageId) && isSignedIn() && (
+            isAdmin() ||
+            isChatOwner(chatId)
+          );
+          allow create: if isValidId(chatId) && isValidId(messageId) && isValidId(viewerId) &&
+            isVerifiedEmail() &&
+            isNotBanned() &&
+            isOwner(viewerId) &&
+            isValidMessageViewReceipt(incoming(), viewerId) &&
+            incoming().viewedAt == request.time &&
+            exists(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)) && (
+              isAdmin() ||
+              isChatMember(chatId) ||
+              get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true
+            );
+          allow update: if false;
+          allow delete: if isValidId(chatId) && isValidId(messageId) && isValidId(viewerId) && (
+            isAdmin() || isChatOwner(chatId)
+          );
+        }
+
+        match /votes/{voterId} {
+          allow get: if isValidId(chatId) && isValidId(messageId) && isValidId(voterId) && isSignedIn() && (
+            isAdmin() ||
+            isChatMember(chatId) ||
+            get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true
+          );
+          allow list: if isValidId(chatId) && isValidId(messageId) && isSignedIn() && (
+            isAdmin() ||
+            isChatMember(chatId) ||
+            get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true
+          );
+          allow create, update: if isValidId(chatId) && isValidId(messageId) && isValidId(voterId) &&
+            isVerifiedEmail() &&
+            isNotBanned() &&
+            isOwner(voterId) &&
+            isValidPollVote(incoming(), voterId) &&
+            incoming().updatedAt == request.time && (
+              isAdmin() ||
+              isChatMember(chatId) ||
+              get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true
+            );
+          allow delete: if isValidId(chatId) && isValidId(messageId) && isValidId(voterId) && (
+            isOwner(voterId) || isAdmin() || isChatOwner(chatId)
+          );
+        }
+
+        match /unlocks/{userId} {
+          allow get: if isValidId(chatId) && isValidId(messageId) && isValidId(userId) && isSignedIn() && (
+            isOwner(userId) || isAdmin() || isChatOwner(chatId)
+          );
+          allow list: if isValidId(chatId) && isValidId(messageId) && isSignedIn() && (
+            isAdmin() || isChatOwner(chatId)
+          );
+          allow create: if isValidId(chatId) && isValidId(messageId) && isValidId(userId) &&
+            isVerifiedEmail() &&
+            isNotBanned() &&
+            isOwner(userId) &&
+            isValidPostUnlock(incoming(), userId) &&
+            incoming().unlockedAt == request.time &&
+            exists(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)) &&
+            'unlockPriceStars' in get(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data &&
+            get(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data.unlockPriceStars > 0 && (
+              isAdmin() ||
+              isChatMember(chatId) ||
+              get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true
+            ) && (
+              isAdmin() ||
+              get(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data.senderId == request.auth.uid ||
+              (
+                incoming().paidStars == get(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data.unlockPriceStars &&
+                exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                exists(/databases/$(database)/documents/users/$(get(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data.senderId)) &&
+                currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) ==
+                  currentStars(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) - incoming().paidStars &&
+                currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) >= 0 &&
+                currentStars(getAfter(/databases/$(database)/documents/users/$(get(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data.senderId)).data) ==
+                  currentStars(get(/databases/$(database)/documents/users/$(get(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data.senderId)).data) + incoming().paidStars
+              )
+            );
+          allow update: if false;
+          allow delete: if isValidId(chatId) && isValidId(messageId) && isValidId(userId) && (
+            isAdmin() || isChatOwner(chatId)
+          );
+        }
+
+        match /chunks/{chunkId} {
+          allow get: if isValidId(chatId) && isValidId(messageId) && isValidId(chunkId) && isSignedIn() && (
+            isAdmin() ||
+            isChatMember(chatId) ||
+            get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true
+          );
+          allow list: if isValidId(chatId) && isValidId(messageId) && isSignedIn() && (
+            isAdmin() ||
+            isChatMember(chatId) ||
+            get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true
+          );
+          allow create: if isValidId(chatId) && isValidId(messageId) && isValidId(chunkId) &&
+            isVerifiedEmail() &&
+            isNotBanned() &&
+            isValidAttachmentChunk(incoming()) &&
+            incoming().senderId == request.auth.uid &&
+            exists(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)) &&
+            get(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data.senderId == request.auth.uid &&
+            get(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data.attachmentType in ['image', 'file', 'voice', 'audio', 'video_note'] &&
+            'attachmentChunks' in get(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data &&
+            incoming().index < get(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data.attachmentChunks && (
+              isAdmin() ||
+              (
+                isChatMember(chatId) &&
+                get(/databases/$(database)/documents/chats/$(chatId)/members/$(request.auth.uid)).data.canPost == true
+              )
+            );
+          allow update: if false;
+          allow delete: if isValidId(chatId) && isValidId(messageId) && isValidId(chunkId) && (
+            isAdmin() ||
+            existing().senderId == request.auth.uid ||
+            (isChatMember(chatId) && get(/databases/$(database)/documents/chats/$(chatId)).data.type == 'direct') ||
+            isChatOwner(chatId)
+          );
+        }
+      }
+    }
+
+    // 5. Invite Links for Groups & Channels
+    match /invites/{inviteCode} {
+      allow get: if isValidInviteCode(inviteCode) && isSignedIn();
+      allow list: if isAdmin() || (isSignedIn() && (resource.data.createdBy == request.auth.uid || isChatAdminOrOwner(resource.data.chatId)));
+      allow create: if isValidInviteCode(inviteCode) &&
+        isVerifiedEmail() &&
+        isNotBanned() &&
+        isValidInviteLink(incoming(), inviteCode) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (isAdmin() || isChatAdminOrOwner(incoming().chatId));
+      allow update: if isValidInviteCode(inviteCode) &&
+        isVerifiedEmail() &&
+        isValidInviteLink(incoming(), inviteCode) &&
+        incoming().code == existing().code &&
+        incoming().chatId == existing().chatId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt && (
+          (
+            (isAdmin() || isChatAdminOrOwner(existing().chatId)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isRevoked', 'title', 'label', 'maxUses', 'expiresAt'])
+          ) ||
+          (
+            isNotBanned() &&
+            existing().isRevoked == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['usesCount']) &&
+            incoming().usesCount == (('usesCount' in existing() && existing().usesCount is int) ? existing().usesCount + 1 : 1) &&
+            (!('maxUses' in existing()) || existing().maxUses == 0 || incoming().usesCount <= existing().maxUses) &&
+            (!('expiresAt' in existing()) || existing().expiresAt > request.time) &&
+            !exists(/databases/$(database)/documents/chats/$(existing().chatId)/members/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/chats/$(existing().chatId)/members/$(request.auth.uid))
+          )
+        );
+      allow delete: if isValidInviteCode(inviteCode) && (
+        isAdmin() || isChatOwner(existing().chatId) || existing().createdBy == request.auth.uid
+      );
+    }
+
+    // 6. 24-Hour Stories, Video Chunks & View Receipts
+    match /stories/{storyId} {
+      allow get: if isValidId(storyId) && isSignedIn() && (
+        isAdmin() ||
+        resource.data.isPublic == true ||
+        resource.data.authorId == request.auth.uid
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() &&
+        (resource.data.isPublic == true || resource.data.authorId == request.auth.uid)
+      );
+      allow create: if isValidId(storyId) &&
+        isVerifiedEmail() &&
+        isNotBanned() &&
+        isValidStory(incoming(), storyId) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().viewsCount == 0 &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(storyId) &&
+        isVerifiedEmail() &&
+        isNotBanned() &&
+        isValidStory(incoming(), storyId) &&
+        incoming().id == existing().id &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().expiresAt == existing().expiresAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount']) &&
+        incoming().viewsCount >= existing().viewsCount &&
+        incoming().viewsCount <= existing().viewsCount + 1;
+      allow delete: if isValidId(storyId) && (
+        isAdmin() || existing().authorId == request.auth.uid
+      );
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(storyId) && isValidId(chunkId) && isSignedIn() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/stories/$(storyId)).data.isPublic == true ||
+          get(/databases/$(database)/documents/stories/$(storyId)).data.authorId == request.auth.uid
+        );
+        allow list: if isValidId(storyId) && isSignedIn() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/stories/$(storyId)).data.isPublic == true ||
+          get(/databases/$(database)/documents/stories/$(storyId)).data.authorId == request.auth.uid
+        );
+        allow create: if isValidId(storyId) && isValidId(chunkId) &&
+          isVerifiedEmail() &&
+          isNotBanned() &&
+          isValidAttachmentChunk(incoming()) &&
+          incoming().senderId == request.auth.uid && (
+            isAdmin() ||
+            (
+              (exists(/databases/$(database)/documents/stories/$(storyId)) && get(/databases/$(database)/documents/stories/$(storyId)).data.authorId == request.auth.uid) ||
+              (existsAfter(/databases/$(database)/documents/stories/$(storyId)) && getAfter(/databases/$(database)/documents/stories/$(storyId)).data.authorId == request.auth.uid)
+            )
+          );
+        allow update: if false;
+        allow delete: if isValidId(storyId) && isValidId(chunkId) && (
+          isAdmin() ||
+          existing().senderId == request.auth.uid ||
+          get(/databases/$(database)/documents/stories/$(storyId)).data.authorId == request.auth.uid
+        );
+      }
+
+      match /views/{viewerId} {
+        allow get: if isValidId(storyId) && isValidId(viewerId) && isSignedIn() && (
+          isOwner(viewerId) ||
+          isAdmin() ||
+          get(/databases/$(database)/documents/stories/$(storyId)).data.authorId == request.auth.uid
+        );
+        allow list: if isValidId(storyId) && isSignedIn() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/stories/$(storyId)).data.authorId == request.auth.uid
+        );
+        allow create: if isValidId(storyId) && isValidId(viewerId) &&
+          isVerifiedEmail() &&
+          isNotBanned() &&
+          isOwner(viewerId) &&
+          isValidStoryView(incoming(), viewerId) &&
+          incoming().viewedAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(storyId) && isValidId(viewerId) && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/stories/$(storyId)).data.authorId == request.auth.uid
+        );
+      }
+    }
+
+    // 7. Global Announcements (Admin write only)
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.authorId is string;
+      allow create: if isValidId(announcementId) &&
+        isAdmin() &&
+        isValidAnnouncement(incoming(), announcementId) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(announcementId) && isAdmin();
+    }
+
+    // 8. Collectible NFT Gifts (Atomic Stars payment enforced for non-admins; Admin unlimited)
+    match /nftGifts/{giftId} {
+      allow get: if isValidId(giftId) && isSignedIn();
+      allow list: if isSignedIn() && (isAdmin() || resource.data.ownerId is string);
+      allow create: if isValidId(giftId) &&
+        isVerifiedEmail() &&
+        isNotBanned() &&
+        isValidNftGift(incoming(), giftId) &&
+        incoming().senderId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) ==
+              currentStars(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) - incoming().priceStars &&
+            currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) >= 0
+          )
+        );
+      allow update: if isValidId(giftId) &&
+        isVerifiedEmail() &&
+        isNotBanned() &&
+        isValidNftGift(incoming(), giftId) &&
+        incoming().id == existing().id &&
+        incoming().catalogId == existing().catalogId &&
+        incoming().priceStars == existing().priceStars &&
+        incoming().serialNumber == existing().serialNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isPinnedOnProfile', 'updatedAt'])
+          ) ||
+          (
+            existing().ownerId == request.auth.uid &&
+            (!('inAuctionId' in existing()) || existing().inAuctionId == '') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isListedForSale', 'listingPriceStars', 'updatedAt']) &&
+            (
+              (incoming().isListedForSale == true && incoming().listingPriceStars >= 1) ||
+              (incoming().isListedForSale == false && incoming().listingPriceStars == 0)
+            )
+          ) ||
+          (
+            existing().ownerId == request.auth.uid &&
+            (!('inAuctionId' in existing()) || existing().inAuctionId == '') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'ownerId', 'senderId', 'senderName', 'isAnonymous', 'message',
+              'isPinnedOnProfile', 'isListedForSale', 'listingPriceStars', 'updatedAt'
+            ]) &&
+            incoming().senderId == request.auth.uid &&
+            incoming().isPinnedOnProfile == false &&
+            (!('isListedForSale' in incoming()) || incoming().isListedForSale == false)
+          ) ||
+          (
+            existing().ownerId != request.auth.uid &&
+            (!('inAuctionId' in existing()) || existing().inAuctionId == '') &&
+            'isListedForSale' in existing() && existing().isListedForSale == true &&
+            'listingPriceStars' in existing() && existing().listingPriceStars is int && existing().listingPriceStars > 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'ownerId', 'senderId', 'senderName', 'isAnonymous', 'message',
+              'isPinnedOnProfile', 'isListedForSale', 'listingPriceStars', 'updatedAt'
+            ]) &&
+            incoming().ownerId == request.auth.uid &&
+            incoming().senderId == existing().ownerId &&
+            incoming().isPinnedOnProfile == false &&
+            incoming().isListedForSale == false &&
+            incoming().listingPriceStars == 0 && (
+              isAdmin() ||
+              (
+                exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                exists(/databases/$(database)/documents/users/$(existing().ownerId)) &&
+                currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) ==
+                  currentStars(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) - existing().listingPriceStars &&
+                currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) >= 0 &&
+                currentStars(getAfter(/databases/$(database)/documents/users/$(existing().ownerId)).data) ==
+                  currentStars(get(/databases/$(database)/documents/users/$(existing().ownerId)).data) + existing().listingPriceStars
+              )
+            )
+          ) ||
+          (
+            existing().ownerId == request.auth.uid &&
+            (!('inAuctionId' in existing()) || existing().inAuctionId == '') &&
+            (!('isListedForSale' in existing()) || existing().isListedForSale == false) &&
+            !(existing().rarity == 'mythic' && 'upgradeLevel' in existing() && existing().upgradeLevel >= 3) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['rarity', 'backdrop', 'upgradeLevel', 'updatedAt']) &&
+            incoming().rarity == nextRarity(existing().rarity) &&
+            incoming().upgradeLevel == (('upgradeLevel' in existing() && existing().upgradeLevel is int) ? existing().upgradeLevel + 1 : 1) &&
+            incoming().upgradeLevel <= 5 &&
+            exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) ==
+              currentStars(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) - upgradeCostForGift(existing()) &&
+            currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) >= 0
+          ) ||
+          (
+            existing().ownerId == request.auth.uid &&
+            (!('isPinnedOnProfile' in existing()) || existing().isPinnedOnProfile == false) &&
+            (!('isListedForSale' in existing()) || existing().isListedForSale == false) &&
+            (!('inAuctionId' in existing()) || existing().inAuctionId == '') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['inAuctionId', 'updatedAt']) &&
+            isValidId(incoming().inAuctionId) &&
+            existsAfter(/databases/$(database)/documents/nftAuctions/$(incoming().inAuctionId)) &&
+            getAfter(/databases/$(database)/documents/nftAuctions/$(incoming().inAuctionId)).data.giftId == giftId &&
+            getAfter(/databases/$(database)/documents/nftAuctions/$(incoming().inAuctionId)).data.sellerId == request.auth.uid
+          ) ||
+          (
+            'inAuctionId' in existing() && existing().inAuctionId != '' &&
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['inAuctionId', 'updatedAt']) &&
+            incoming().inAuctionId == '' &&
+            getAfter(/databases/$(database)/documents/nftAuctions/$(existing().inAuctionId)).data.status == 'cancelled'
+          ) ||
+          (
+            'inAuctionId' in existing() && existing().inAuctionId != '' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'ownerId', 'senderId', 'senderName', 'isAnonymous', 'message',
+              'isPinnedOnProfile', 'isListedForSale', 'listingPriceStars', 'inAuctionId', 'updatedAt'
+            ]) &&
+            incoming().inAuctionId == '' &&
+            incoming().isPinnedOnProfile == false &&
+            incoming().isListedForSale == false &&
+            incoming().listingPriceStars == 0 &&
+            exists(/databases/$(database)/documents/nftAuctions/$(existing().inAuctionId)) &&
+            get(/databases/$(database)/documents/nftAuctions/$(existing().inAuctionId)).data.status == 'active' &&
+            get(/databases/$(database)/documents/nftAuctions/$(existing().inAuctionId)).data.bidCount > 0 &&
+            incoming().ownerId == get(/databases/$(database)/documents/nftAuctions/$(existing().inAuctionId)).data.highestBidderId &&
+            incoming().senderId == existing().ownerId &&
+            getAfter(/databases/$(database)/documents/nftAuctions/$(existing().inAuctionId)).data.status == 'settled'
+          )
+        );
+      allow delete: if isValidId(giftId) && isAdmin();
+    }
+
+    // 9. Immutable Stars Economy Ledger
+    match /starTransactions/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && (
+        isAdmin() ||
+        resource.data.fromUid == request.auth.uid ||
+        resource.data.toUid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.fromUid == request.auth.uid ||
+        resource.data.toUid == request.auth.uid
+      );
+      allow create: if isValidId(txId) &&
+        isVerifiedEmail() &&
+        isNotBanned() &&
+        isValidStarTransaction(incoming(), txId) &&
+        incoming().createdAt == request.time && (
+          isAdmin() ||
+          (
+            incoming().fromUid == request.auth.uid &&
+            incoming().kind != 'admin_grant'
+          ) ||
+          (
+            incoming().toUid == request.auth.uid &&
+            incoming().kind in ['giveaway_win', 'duel_win', 'auction_win', 'auction_sell']
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    // 10. Channel & Group Stars Giveaways
+    match /giveaways/{giveawayId} {
+      allow get: if isValidId(giveawayId) && isSignedIn() && (
+        isAdmin() ||
+        resource == null ||
+        isChatMember(resource.data.chatId) ||
+        get(/databases/$(database)/documents/chats/$(resource.data.chatId)).data.isPublic == true
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.creatorId == request.auth.uid ||
+        isChatMember(resource.data.chatId)
+      );
+      allow create: if isValidId(giveawayId) &&
+        isVerifiedEmail() &&
+        isNotBanned() &&
+        isValidGiveaway(incoming(), giveawayId) &&
+        incoming().creatorId == request.auth.uid &&
+        incoming().status == 'active' &&
+        incoming().participantUids.size() == 0 &&
+        incoming().participantsCount == 0 &&
+        incoming().winnerUids.size() == 0 &&
+        incoming().claimedUids.size() == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isChatAdminOrOwner(incoming().chatId) &&
+            exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) ==
+              currentStars(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) - incoming().totalEscrowStars &&
+            currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) >= 0
+          )
+        );
+      allow update: if isValidId(giveawayId) &&
+        isVerifiedEmail() &&
+        isNotBanned() &&
+        isValidGiveaway(incoming(), giveawayId) &&
+        incoming().id == existing().id &&
+        incoming().chatId == existing().chatId &&
+        incoming().creatorId == existing().creatorId &&
+        incoming().prizeStars == existing().prizeStars &&
+        incoming().winnersCount == existing().winnersCount &&
+        incoming().totalEscrowStars == existing().totalEscrowStars &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            existing().status == 'active' &&
+            (isAdmin() || isChatMember(existing().chatId) || get(/databases/$(database)/documents/chats/$(existing().chatId)).data.isPublic == true) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['participantUids', 'participantsCount', 'updatedAt']) &&
+            !(request.auth.uid in existing().participantUids) &&
+            request.auth.uid in incoming().participantUids &&
+            incoming().participantUids.hasAll(existing().participantUids) &&
+            incoming().participantUids.size() == existing().participantUids.size() + 1 &&
+            incoming().participantsCount == existing().participantsCount + 1
+          ) ||
+          (
+            (isAdmin() || existing().creatorId == request.auth.uid) &&
+            existing().status == 'active' &&
+            incoming().status == 'ended' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winnerUids', 'updatedAt']) &&
+            incoming().winnerUids.size() <= existing().winnersCount
+          ) ||
+          (
+            existing().status == 'ended' &&
+            request.auth.uid in existing().winnerUids &&
+            !(request.auth.uid in existing().claimedUids) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['claimedUids', 'updatedAt']) &&
+            request.auth.uid in incoming().claimedUids &&
+            incoming().claimedUids.hasAll(existing().claimedUids) &&
+            incoming().claimedUids.size() == existing().claimedUids.size() + 1 &&
+            (
+              isAdmin() ||
+              getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastClaimRef == ('giveaway_' + giveawayId)
+            )
+          )
+        );
+      allow delete: if isValidId(giveawayId) && (isAdmin() || existing().creatorId == request.auth.uid);
+    }
+
+    // 11. Interactive 2-Player Stars Chance Duels
+    match /diceDuels/{duelId} {
+      allow get: if isValidId(duelId) && isSignedIn() && (
+        isAdmin() ||
+        resource == null ||
+        isChatMember(resource.data.chatId) ||
+        get(/databases/$(database)/documents/chats/$(resource.data.chatId)).data.isPublic == true
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.creatorId == request.auth.uid ||
+        resource.data.challengerId == request.auth.uid ||
+        isChatMember(resource.data.chatId)
+      );
+      allow create: if isValidId(duelId) &&
+        isVerifiedEmail() &&
+        isNotBanned() &&
+        isValidDiceDuel(incoming(), duelId) &&
+        incoming().creatorId == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().challengerId == '' &&
+        incoming().winnerId == '' &&
+        incoming().claimedByCreator == false &&
+        incoming().claimedByChallenger == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || isChatMember(incoming().chatId)) && (
+          isAdmin() ||
+          incoming().stakeStars == 0 ||
+          (
+            exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) ==
+              currentStars(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) - incoming().stakeStars &&
+            currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) >= 0
+          )
+        );
+      allow update: if isValidId(duelId) &&
+        isVerifiedEmail() &&
+        isNotBanned() &&
+        isValidDiceDuel(incoming(), duelId) &&
+        incoming().id == existing().id &&
+        incoming().chatId == existing().chatId &&
+        incoming().creatorId == existing().creatorId &&
+        incoming().emoji == existing().emoji &&
+        incoming().stakeStars == existing().stakeStars &&
+        incoming().creatorRoll == existing().creatorRoll &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            existing().status == 'open' &&
+            incoming().status == 'settled' &&
+            request.auth.uid != existing().creatorId &&
+            (isAdmin() || isChatMember(existing().chatId) || get(/databases/$(database)/documents/chats/$(existing().chatId)).data.isPublic == true) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'challengerId', 'challengerName', 'challengerRoll', 'winnerId', 'status', 'updatedAt'
+            ]) &&
+            incoming().challengerId == request.auth.uid &&
+            incoming().challengerRoll >= 1 &&
+            (
+              (incoming().challengerRoll > existing().creatorRoll && incoming().winnerId == request.auth.uid) ||
+              (incoming().challengerRoll < existing().creatorRoll && incoming().winnerId == existing().creatorId) ||
+              (incoming().challengerRoll == existing().creatorRoll && incoming().winnerId == 'draw')
+            ) && (
+              isAdmin() ||
+              existing().stakeStars == 0 ||
+              (
+                exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) ==
+                  currentStars(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) - existing().stakeStars &&
+                currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) >= 0
+              )
+            )
+          ) ||
+          (
+            existing().status == 'settled' &&
+            existing().stakeStars > 0 &&
+            (existing().winnerId == request.auth.uid || existing().winnerId == 'draw') &&
+            (
+              (
+                request.auth.uid == existing().creatorId &&
+                !existing().claimedByCreator &&
+                incoming().claimedByCreator == true &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['claimedByCreator', 'updatedAt'])
+              ) ||
+              (
+                request.auth.uid == existing().challengerId &&
+                !existing().claimedByChallenger &&
+                incoming().claimedByChallenger == true &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['claimedByChallenger', 'updatedAt'])
+              )
+            ) && (
+              isAdmin() ||
+              (
+                getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastClaimRef == ('duel_' + duelId) &&
+                !exists(/databases/$(database)/documents/users/$(request.auth.uid)/claims/$('duel_' + duelId)) &&
+                existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/claims/$('duel_' + duelId))
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(duelId) && (
+        isAdmin() || (existing().creatorId == request.auth.uid && existing().status == 'open' && existing().stakeStars == 0)
+      );
+    }
+
+    // 12. Timed NFT Stars Auctions with Atomic Escrow & Outbid Refund
+    match /nftAuctions/{auctionId} {
+      allow get: if isValidId(auctionId) && isSignedIn();
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.status in ['active', 'settled', 'cancelled']
+      );
+      allow create: if isValidId(auctionId) &&
+        isVerifiedEmail() &&
+        isNotBanned() &&
+        isValidNftAuction(incoming(), auctionId) &&
+        incoming().sellerId == request.auth.uid &&
+        incoming().status == 'active' &&
+        incoming().bidCount == 0 &&
+        incoming().highestBidStars == 0 &&
+        incoming().highestBidderId == '' &&
+        incoming().escrowFunded == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/nftGifts/$(incoming().giftId)) &&
+        get(/databases/$(database)/documents/nftGifts/$(incoming().giftId)).data.ownerId == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/nftGifts/$(incoming().giftId)).data.inAuctionId == auctionId;
+      allow update: if isValidId(auctionId) &&
+        isVerifiedEmail() &&
+        isNotBanned() &&
+        isValidNftAuction(incoming(), auctionId) &&
+        incoming().id == existing().id &&
+        incoming().giftId == existing().giftId &&
+        incoming().sellerId == existing().sellerId &&
+        incoming().catalogId == existing().catalogId &&
+        incoming().serialNumber == existing().serialNumber &&
+        incoming().startPriceStars == existing().startPriceStars &&
+        incoming().endsAt == existing().endsAt &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            existing().status == 'active' &&
+            request.time < existing().endsAt &&
+            request.auth.uid != existing().sellerId &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'highestBidStars', 'highestBidderId', 'highestBidderName',
+              'bidCount', 'escrowFunded', 'updatedAt'
+            ]) &&
+            incoming().highestBidderId == request.auth.uid &&
+            incoming().bidCount == existing().bidCount + 1 &&
+            (
+              existing().bidCount == 0
+                ? incoming().highestBidStars >= existing().startPriceStars
+                : incoming().highestBidStars > existing().highestBidStars
+            ) &&
+            (
+              (
+                isAdmin() &&
+                incoming().escrowFunded == false &&
+                (
+                  existing().bidCount == 0 ||
+                  existing().escrowFunded == false ||
+                  existing().highestBidderId == request.auth.uid ||
+                  currentStars(getAfter(/databases/$(database)/documents/users/$(existing().highestBidderId)).data) ==
+                    currentStars(get(/databases/$(database)/documents/users/$(existing().highestBidderId)).data) + existing().highestBidStars
+                )
+              ) ||
+              (
+                incoming().escrowFunded == true &&
+                exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                (
+                  (
+                    existing().highestBidderId == request.auth.uid &&
+                    existing().escrowFunded == true &&
+                    currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) ==
+                      currentStars(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) - (incoming().highestBidStars - existing().highestBidStars) &&
+                    currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) >= 0
+                  ) ||
+                  (
+                    existing().highestBidderId != request.auth.uid &&
+                    currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) ==
+                      currentStars(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) - incoming().highestBidStars &&
+                    currentStars(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) >= 0 &&
+                    (
+                      existing().bidCount == 0 ||
+                      existing().escrowFunded == false ||
+                      currentStars(getAfter(/databases/$(database)/documents/users/$(existing().highestBidderId)).data) ==
+                        currentStars(get(/databases/$(database)/documents/users/$(existing().highestBidderId)).data) + existing().highestBidStars
+                    )
+                  )
+                )
+              )
+            )
+          ) ||
+          (
+            existing().status == 'active' &&
+            existing().bidCount > 0 &&
+            existing().highestBidderId != '' &&
+            incoming().status == 'settled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+            (isAdmin() || request.auth.uid == existing().sellerId || request.time >= existing().endsAt) &&
+            getAfter(/databases/$(database)/documents/nftGifts/$(existing().giftId)).data.ownerId == existing().highestBidderId &&
+            getAfter(/databases/$(database)/documents/nftGifts/$(existing().giftId)).data.inAuctionId == '' &&
+            currentStars(getAfter(/databases/$(database)/documents/users/$(existing().sellerId)).data) ==
+              currentStars(get(/databases/$(database)/documents/users/$(existing().sellerId)).data) + existing().highestBidStars
+          ) ||
+          (
+            existing().status == 'active' &&
+            existing().bidCount == 0 &&
+            (isAdmin() || request.auth.uid == existing().sellerId) &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+            getAfter(/databases/$(database)/documents/nftGifts/$(existing().giftId)).data.inAuctionId == ''
+          )
+        );
+      allow delete: if isValidId(auctionId) && isAdmin();
+    }
+  }
+}

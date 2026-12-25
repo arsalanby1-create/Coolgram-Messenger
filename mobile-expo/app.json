@@ -1,0 +1,54 @@
+{
+  "expo": {
+    "name": "CoolGram",
+    "slug": "coolgram",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "coolgram",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F4F8FD"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "studio.ai.coolgram",
+      "infoPlist": {
+        "CFBundleAllowMixedLocalizations": true
+      }
+    },
+    "android": {
+      "package": "studio.ai.coolgram",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#3390EC"
+      },
+      "permissions": [
+        "android.permission.READ_MEDIA_IMAGES"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F4F8FD",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow CoolGram to access your photos to send images and set your avatar."
+        }
+      ],
+      "expo-web-browser"
+    ],
+    "extra": {
+      "supportsRTL": true
+    }
+  }
+}

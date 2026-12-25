@@ -1,0 +1,467 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --tg-accent: #3390ec;
+  --tg-accent-hover: #2b7cd3;
+  --tg-accent-soft: rgba(51, 144, 236, 0.12);
+  --tg-bg-app: #ffffff;
+  --tg-bg-sidebar: #ffffff;
+  --tg-bg-chat: #dfe7ef;
+  --tg-bg-bubble-in: #ffffff;
+  --tg-bg-bubble-out: #eeffde;
+  --tg-bg-hover: #f4f4f5;
+  --tg-border: #e4e4e7;
+  --tg-text-primary: #0f172a;
+  --tg-text-secondary: #707579;
+  --tg-time-out: #4fae4e;
+}
+
+.dark {
+  --tg-bg-app: #17212b;
+  --tg-bg-sidebar: #17212b;
+  --tg-bg-chat: #0e1621;
+  --tg-bg-bubble-in: #182533;
+  --tg-bg-bubble-out: #2b5278;
+  --tg-bg-hover: #202b36;
+  --tg-border: #101921;
+  --tg-text-primary: #f5f5f5;
+  --tg-text-secondary: #7f91a4;
+  --tg-time-out: #7ab2e8;
+}
+
+[data-accent="violet"] {
+  --tg-accent: #8b5cf6;
+  --tg-accent-hover: #7c3aed;
+  --tg-accent-soft: rgba(139, 92, 246, 0.14);
+}
+[data-accent="emerald"] {
+  --tg-accent: #10b981;
+  --tg-accent-hover: #059669;
+  --tg-accent-soft: rgba(16, 185, 129, 0.14);
+}
+[data-accent="amber"] {
+  --tg-accent: #f59e0b;
+  --tg-accent-hover: #d97706;
+  --tg-accent-soft: rgba(245, 158, 11, 0.14);
+}
+[data-accent="rose"] {
+  --tg-accent: #f43f5e;
+  --tg-accent-hover: #e11d48;
+  --tg-accent-soft: rgba(244, 63, 94, 0.14);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  overscroll-behavior-y: none;
+  font-family: "Vazirmatn", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+.font-latin {
+  font-family: "Plus Jakarta Sans", "Vazirmatn", sans-serif;
+}
+
+.font-mono-nums {
+  font-family: "JetBrains Mono", "Vazirmatn", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Authentic Telegram Subtle Wallpaper Pattern */
+.tg-wallpaper {
+  background-color: var(--tg-bg-chat);
+  background-image:
+    radial-gradient(circle at 20% 25%, rgba(51, 144, 236, 0.08) 0%, transparent 45%),
+    radial-gradient(circle at 80% 75%, rgba(79, 174, 78, 0.07) 0%, transparent 45%),
+    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23000000' stroke-opacity='0.045' stroke-width='1.2'%3E%3Cpath d='M22 28l12-5-5 12-2-5-5-2z'/%3E%3Ccircle cx='78' cy='26' r='6'/%3E%3Cpath d='M96 76c3-4 9-4 12 0s-3 10-6 13c-3-3-9-9-6-13z'/%3E%3Cpath d='M24 88a8 8 0 0 1 14-4'/%3E%3Cpath d='M62 64l6 4-6 4v-8z'/%3E%3Cpath d='M54 96h12'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.dark .tg-wallpaper {
+  background-color: var(--tg-bg-chat);
+  background-image:
+    radial-gradient(circle at 20% 25%, rgba(82, 136, 193, 0.09) 0%, transparent 45%),
+    radial-gradient(circle at 80% 75%, rgba(43, 82, 120, 0.14) 0%, transparent 45%),
+    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.035' stroke-width='1.2'%3E%3Cpath d='M22 28l12-5-5 12-2-5-5-2z'/%3E%3Ccircle cx='78' cy='26' r='6'/%3E%3Cpath d='M96 76c3-4 9-4 12 0s-3 10-6 13c-3-3-9-9-6-13z'/%3E%3Cpath d='M24 88a8 8 0 0 1 14-4'/%3E%3Cpath d='M62 64l6 4-6 4v-8z'/%3E%3Cpath d='M54 96h12'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.tg-wallpaper-ocean {
+  background: linear-gradient(145deg, #cde5f5 0%, #9ac7e3 50%, #bce0d6 100%);
+}
+.dark .tg-wallpaper-ocean {
+  background: linear-gradient(145deg, #0b1c2c 0%, #102a43 50%, #0d2136 100%);
+}
+
+.tg-wallpaper-violet {
+  background: linear-gradient(145deg, #e7def8 0%, #d5c7f7 50%, #f1d9ee 100%);
+}
+.dark .tg-wallpaper-violet {
+  background: linear-gradient(145deg, #161129 0%, #241744 50%, #19132e 100%);
+}
+
+.tg-wallpaper-forest {
+  background: linear-gradient(145deg, #d7edd9 0%, #b9dfc4 50%, #d6ebd3 100%);
+}
+.dark .tg-wallpaper-forest {
+  background: linear-gradient(145deg, #0c1f17 0%, #132f23 50%, #0c1b15 100%);
+}
+
+.tg-wallpaper-night {
+  background: linear-gradient(145deg, #cfd8e3 0%, #b5c3d4 100%);
+}
+.dark .tg-wallpaper-night {
+  background: radial-gradient(circle at 30% 20%, #1c2e4a 0%, #090e16 70%);
+}
+
+.tg-wallpaper-minimal {
+  background-color: #eef2f6;
+}
+.dark .tg-wallpaper-minimal {
+  background-color: #0e1621;
+}
+
+/* Animated Wallpapers (GPU-friendly gradients + subtle pattern layer) */
+.tg-wallpaper-aurora,
+.tg-wallpaper-starlight,
+.tg-wallpaper-waves,
+.tg-wallpaper-prism {
+  position: relative;
+  background-size: 240% 240%;
+  animation: tgWallpaperDrift 16s ease-in-out infinite;
+}
+
+.tg-wallpaper-aurora {
+  background-image: linear-gradient(125deg, #c7f0e8 0%, #c6defc 35%, #e4d4fa 68%, #bfead7 100%);
+}
+.dark .tg-wallpaper-aurora {
+  background-image: linear-gradient(125deg, #072227 0%, #0d2149 38%, #1e123b 70%, #092c25 100%);
+}
+
+.tg-wallpaper-starlight {
+  background-image:
+    radial-gradient(circle at 20% 25%, rgba(255, 255, 255, 0.55) 1px, transparent 2px),
+    radial-gradient(circle at 75% 40%, rgba(255, 255, 255, 0.45) 1.5px, transparent 2.5px),
+    radial-gradient(circle at 45% 75%, rgba(255, 255, 255, 0.4) 1px, transparent 2px),
+    linear-gradient(135deg, #1d2b53 0%, #2b3a67 45%, #3f2b63 100%);
+  background-size: 180px 180px, 240px 240px, 210px 210px, 220% 220%;
+  animation: tgStarlightDrift 18s ease-in-out infinite;
+}
+.dark .tg-wallpaper-starlight {
+  background-image:
+    radial-gradient(circle at 20% 25%, rgba(255, 255, 255, 0.65) 1px, transparent 2px),
+    radial-gradient(circle at 75% 40%, rgba(165, 216, 255, 0.5) 1.5px, transparent 2.5px),
+    radial-gradient(circle at 45% 75%, rgba(255, 255, 255, 0.45) 1px, transparent 2px),
+    linear-gradient(135deg, #070b19 0%, #0d1633 48%, #180d2e 100%);
+}
+
+.tg-wallpaper-waves {
+  background-image: linear-gradient(130deg, #b8e4f9 0%, #7cc6ef 35%, #84dfc9 70%, #b8e4f9 100%);
+}
+.dark .tg-wallpaper-waves {
+  background-image: linear-gradient(130deg, #082032 0%, #0e3a57 38%, #0a3c3b 72%, #082032 100%);
+}
+
+.tg-wallpaper-prism {
+  background-image: linear-gradient(135deg, #fde2e4 0%, #e2ece9 33%, #dfe7fd 66%, #f8edeb 100%);
+}
+.dark .tg-wallpaper-prism {
+  background-image: linear-gradient(135deg, #271324 0%, #152238 35%, #162a2c 70%, #241930 100%);
+}
+
+.cg-entry-backdrop {
+  background-color: #f4f8fd;
+  background-image:
+    radial-gradient(65% 45% at 50% 24%, rgba(51, 144, 236, 0.14) 0%, transparent 72%),
+    radial-gradient(50% 35% at 15% 88%, rgba(64, 167, 227, 0.08) 0%, transparent 70%),
+    linear-gradient(180deg, #f7fbff 0%, #eaf2fc 100%);
+}
+.dark .cg-entry-backdrop {
+  background-color: #0e1621;
+  background-image:
+    radial-gradient(65% 45% at 50% 24%, rgba(55, 174, 226, 0.15) 0%, transparent 72%),
+    radial-gradient(50% 35% at 85% 85%, rgba(30, 111, 217, 0.12) 0%, transparent 70%),
+    linear-gradient(180deg, #0e1621 0%, #131e2c 100%);
+}
+
+/* Telegram Spoiler Text */
+.tg-spoiler {
+  background-color: rgba(120, 130, 145, 0.35);
+  color: transparent;
+  border-radius: 5px;
+  padding: 0 4px;
+  filter: blur(4px);
+  cursor: pointer;
+  user-select: none;
+  transition: filter 0.25s ease, color 0.25s ease, background-color 0.25s ease;
+}
+.tg-spoiler.revealed {
+  background-color: rgba(120, 130, 145, 0.12);
+  color: inherit;
+  filter: none;
+  user-select: text;
+}
+
+/* Custom sleek Telegram scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(112, 117, 121, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(112, 117, 121, 0.45);
+}
+
+/* Telegram Animated Sticker & Emoji Keyframes */
+@keyframes tgHeartbeat {
+  0%, 100% { transform: scale(1); }
+  14% { transform: scale(1.22); }
+  28% { transform: scale(1.03); }
+  42% { transform: scale(1.28); }
+  70% { transform: scale(1); }
+}
+
+@keyframes tgFireDance {
+  0%, 100% { transform: translateY(0) scale(1, 1) rotate(0deg); }
+  25% { transform: translateY(-4px) scale(1.08, 0.95) rotate(-5deg); }
+  50% { transform: translateY(-2px) scale(0.95, 1.1) rotate(4deg); }
+  75% { transform: translateY(-5px) scale(1.06, 1.04) rotate(-3deg); }
+}
+
+@keyframes tgLaughBounce {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
+  20% { transform: translateY(-7px) rotate(-10deg) scale(1.1); }
+  40% { transform: translateY(0) rotate(8deg) scale(0.96, 1.06); }
+  60% { transform: translateY(-6px) rotate(-8deg) scale(1.1); }
+  80% { transform: translateY(0) rotate(6deg) scale(0.98, 1.04); }
+}
+
+@keyframes tgCryShake {
+  0%, 100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+  20% { transform: translate(-3px, 2px) rotate(-5deg) scale(1.04, 0.96); }
+  40% { transform: translate(3px, 0) rotate(4deg) scale(0.97, 1.04); }
+  60% { transform: translate(-2px, 3px) rotate(-4deg) scale(1.03, 0.97); }
+  80% { transform: translate(2px, 1px) rotate(3deg) scale(0.98, 1.02); }
+}
+
+@keyframes tgCelebratePop {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
+  25% { transform: translateY(-8px) rotate(-12deg) scale(1.14); }
+  50% { transform: translateY(-3px) rotate(12deg) scale(1.05); }
+  75% { transform: translateY(-6px) rotate(-6deg) scale(1.1); }
+}
+
+@keyframes tgRocketFloat {
+  0%, 100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+  35% { transform: translate(3px, -7px) rotate(5deg) scale(1.08); }
+  70% { transform: translate(-2px, -4px) rotate(-4deg) scale(1.03); }
+}
+
+@keyframes tgShockWobble {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  15% { transform: scale(1.16) rotate(-7deg); }
+  30% { transform: scale(0.94) rotate(7deg); }
+  45% { transform: scale(1.12) rotate(-5deg); }
+  60% { transform: scale(0.97) rotate(4deg); }
+}
+
+@keyframes tgSparkleTwinkle {
+  0%, 100% { transform: scale(1) rotate(0deg); filter: brightness(1); }
+  33% { transform: scale(1.14) rotate(8deg); filter: brightness(1.15); }
+  66% { transform: scale(0.95) rotate(-6deg); filter: brightness(1.05); }
+}
+
+@keyframes tgGestureSnap {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  25% { transform: rotate(-14deg) scale(1.12) translateY(-4px); }
+  55% { transform: rotate(8deg) scale(1.06) translateY(-1px); }
+}
+
+@keyframes tgSoftBounce {
+  0%, 100% { transform: translateY(0) scale(1) rotate(0deg); }
+  40% { transform: translateY(-7px) scale(1.09) rotate(4deg); }
+  70% { transform: translateY(-2px) scale(0.98) rotate(-3deg); }
+}
+
+@keyframes tgTapPop {
+  0% { transform: scale(1) rotate(0deg); }
+  30% { transform: scale(1.34, 0.82) rotate(-8deg); }
+  60% { transform: scale(0.88, 1.18) rotate(6deg); }
+  82% { transform: scale(1.08, 0.96) rotate(-2deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+.tg-anim-heartbeat { animation: tgHeartbeat 1.5s cubic-bezier(0.25, 0.46, 0.45, 0.94) infinite; }
+.tg-anim-fire { animation: tgFireDance 1.3s ease-in-out infinite; }
+.tg-anim-laugh { animation: tgLaughBounce 1.4s ease-in-out infinite; }
+.tg-anim-cry { animation: tgCryShake 1.6s ease-in-out infinite; }
+.tg-anim-celebrate { animation: tgCelebratePop 1.65s ease-in-out infinite; }
+.tg-anim-rocket { animation: tgRocketFloat 1.9s ease-in-out infinite; }
+.tg-anim-shock { animation: tgShockWobble 1.4s ease-in-out infinite; }
+.tg-anim-sparkle { animation: tgSparkleTwinkle 1.7s ease-in-out infinite; }
+.tg-anim-gesture { animation: tgGestureSnap 1.55s ease-in-out infinite; }
+.tg-anim-bounce { animation: tgSoftBounce 1.8s ease-in-out infinite; }
+.tg-anim-tap-pop { animation: tgTapPop 0.55s cubic-bezier(0.16, 1, 0.3, 1); }
+
+@keyframes tgLoadingSweep {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(260%); }
+}
+
+@keyframes tgOrbitSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.tg-loading-sweep {
+  animation: tgLoadingSweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.tg-orbit-spin {
+  animation: tgOrbitSpin 2.4s linear infinite;
+}
+
+.tg-orbit-spin-reverse {
+  animation: tgOrbitSpin 3.6s linear infinite reverse;
+}
+
+@keyframes cgStarFloat {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+    filter: drop-shadow(0 0 4px rgba(255, 193, 7, 0.55));
+  }
+  25% {
+    transform: translateY(-2.5px) rotate(9deg) scale(1.14);
+    filter: drop-shadow(0 0 10px rgba(255, 224, 90, 0.92));
+  }
+  55% {
+    transform: translateY(1px) rotate(-7deg) scale(0.96);
+    filter: drop-shadow(0 0 5px rgba(249, 115, 22, 0.65));
+  }
+  80% {
+    transform: translateY(-1.5px) rotate(5deg) scale(1.08);
+    filter: drop-shadow(0 0 8px rgba(255, 214, 70, 0.8));
+  }
+}
+
+@keyframes cgTwinkleSpark {
+  0%, 100% { opacity: 0.2; transform: scale(0.35) rotate(0deg); }
+  45% { opacity: 1; transform: scale(1.35) rotate(55deg); }
+  75% { opacity: 0.6; transform: scale(0.75) rotate(90deg); }
+}
+
+@keyframes cgFoilSweep {
+  0% { transform: translateX(-160%) skewX(-24deg); }
+  50%, 100% { transform: translateX(260%) skewX(-24deg); }
+}
+
+@keyframes cgConicSlowSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes cgHoloShift {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes cgOrbDrift1 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(4px, -5px) scale(1.12); }
+  66% { transform: translate(-3px, 3px) scale(0.95); }
+}
+
+@keyframes cgOrbDrift2 {
+  0%, 100% { transform: translate(0, 0) scale(1) rotate(0deg); }
+  50% { transform: translate(-4px, -4px) scale(1.15) rotate(18deg); }
+}
+
+.cg-star-animate {
+  animation: cgStarFloat 2.1s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.cg-twinkle-1 {
+  animation: cgTwinkleSpark 1.45s ease-in-out infinite;
+}
+
+.cg-twinkle-2 {
+  animation: cgTwinkleSpark 1.75s ease-in-out 0.45s infinite;
+}
+
+.cg-twinkle-3 {
+  animation: cgTwinkleSpark 1.6s ease-in-out 0.95s infinite;
+}
+
+.cg-foil-sweep {
+  animation: cgFoilSweep 2.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.cg-conic-spin {
+  animation: cgConicSlowSpin 4.4s linear infinite;
+}
+
+.cg-conic-spin-fast {
+  animation: cgConicSlowSpin 2.6s linear infinite;
+}
+
+.cg-holo-bg {
+  background-size: 200% 200%;
+  animation: cgHoloShift 4.5s ease-in-out infinite;
+}
+
+.cg-orb-1 {
+  animation: cgOrbDrift1 3.6s ease-in-out infinite;
+}
+
+.cg-orb-2 {
+  animation: cgOrbDrift2 4.2s ease-in-out infinite;
+}
+
+@keyframes tgWallpaperDrift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+@keyframes tgStarlightDrift {
+  0%, 100% { background-position: 0 0, 20px 30px, 40px 10px, 0% 50%; }
+  50% { background-position: 45px 30px, -25px 60px, 20px -30px, 100% 50%; }
+}
+
+@keyframes tgEffectFly {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.45) rotate(0deg);
+  }
+  15% {
+    opacity: 1;
+    transform: translate3d(calc(var(--tg-dx) * 0.2), calc(var(--tg-dy) * 0.2), 0) scale(1.15) rotate(calc(var(--tg-rot) * 0.25));
+  }
+  80% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--tg-dx), var(--tg-dy), 0) scale(0.75) rotate(var(--tg-rot));
+  }
+}
+
+.tg-effect-particle {
+  opacity: 0;
+  animation-name: tgEffectFly;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-fill-mode: forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

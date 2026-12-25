@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "studio.ai.coolgram.twa",
+      "sha256_cert_fingerprints": [
+        "C7:16:93:24:98:93:81:FA:EB:99:17:D9:1C:4D:AA:9D:C6:20:A7:6C:B4:B3:73:5F:1D:73:88:AE:EF:40:18:D3"
+      ]
+    }
+  }
+]
