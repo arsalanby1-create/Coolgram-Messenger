@@ -110,17 +110,23 @@ export function SharedMediaTabs({ chatId }: { chatId: string }) {
       const matches = m.text.match(URL_REGEX);
       if (!matches) continue;
       for (const rawUrl of matches) {
-        out.push({
-          id: `${m.id}_${out.length}`,
-          url: rawUrl,
-          context: m.text.slice(0, 80),
-          dateStr: m.createdAt
-            ? m.createdAt.toDate().toLocaleDateString(locale, {
-                month: 'short',
-                day: 'numeric',
-              })
-            : '',
-        });
+        try {
+          const parsed = new URL(rawUrl);
+          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+          out.push({
+            id: `${m.id}_${out.length}`,
+            url: parsed.toString(),
+            context: m.text.slice(0, 80),
+            dateStr: m.createdAt
+              ? m.createdAt.toDate().toLocaleDateString(locale, {
+                  month: 'short',
+                  day: 'numeric',
+                })
+              : '',
+          });
+        } catch {
+          // Skip malformed URL
+        }
       }
     }
     return out;
@@ -139,6 +145,7 @@ export function SharedMediaTabs({ chatId }: { chatId: string }) {
         dataUrl = dec.value;
       }
       if (!dataUrl) return;
+      if (!/^(data:|blob:|https?:\/\/)/i.test(dataUrl)) return;
       const link = document.createElement('a');
       link.href = dataUrl;
       link.download = msg.attachmentName || 'file';

@@ -754,7 +754,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         incoming().lastSeen == request.time &&
-        (isAdmin() || (incoming().isVerified == false && incoming().isBanned == false && currentStars(incoming()) == 0));
+        (isAdmin() || (incoming().isVerified == false && incoming().isBanned == false && incoming().isPremiumDemo == false && currentStars(incoming()) == 0));
       allow update: if isValidId(userId) &&
         isVerifiedEmail() &&
         isValidUserProfile(incoming(), userId) &&
@@ -766,10 +766,11 @@ service cloud.firestore {
             isOwner(userId) &&
             incoming().isVerified == existing().isVerified &&
             incoming().isBanned == existing().isBanned &&
+            incoming().isPremiumDemo == existing().isPremiumDemo &&
             currentStars(incoming()) == currentStars(existing()) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'username', 'bio', 'birthday', 'avatarUrl',
-              'isPremiumDemo', 'premiumEmoji', 'accentColor',
+              'premiumEmoji', 'accentColor',
               'featuredGiftEmoji', 'featuredGiftTitle', 'profileThemeBackdrop',
               'profileMusicTrackId', 'profileMusicTitle', 'profileMusicArtist', 'profileMusicDuration', 'profileMusicCover',
               'isPublicDirectory', 'privacyLastSeen', 'privacyPhoto',
@@ -1097,6 +1098,7 @@ service cloud.firestore {
           ) ||
           (
             isChatMember(chatId) &&
+            get(/databases/$(database)/documents/chats/$(chatId)/members/$(request.auth.uid)).data.canPost == true &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
               'pinnedMessageId', 'pinnedMessageText', 'updatedAt'
@@ -1363,11 +1365,11 @@ service cloud.firestore {
               )
             ) ||
             (
-              (isAdmin() || isChatMember(chatId) || get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true) &&
+              (isAdmin() || isChatMember(chatId)) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['transcript', 'updatedAt']) &&
               existing().attachmentType == 'voice' &&
               existing().isEncryptedPayload == false &&
-              !(existing().attachmentData.matches('^E2EE_MEDIA:.*')) &&
+              (existing().attachmentData.size() < 11 || existing().attachmentData[0:11] != 'E2EE_MEDIA:') &&
               (!('transcript' in existing()) || existing().transcript == '') &&
               'transcript' in incoming() &&
               incoming().transcript is string &&

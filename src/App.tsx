@@ -12,6 +12,7 @@ import { Link2, Loader2, X } from 'lucide-react';
 import { auth, BOOTSTRAPPED_ADMIN_EMAIL, db } from './lib/firebase';
 import {
   checkIsAdminUser,
+  clearAllClientSessionCaches,
   ensureOfficialChannelJoined,
   getChatProfile,
   getInviteByCode,
@@ -448,11 +449,13 @@ function MessengerApp() {
 
   // Auth State Subscription
   useEffect(() => {
+    let lastActiveUid: string | undefined;
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
       if (!user) {
-        clearAllInMemoryChatKeys();
+        clearAllClientSessionCaches(lastActiveUid);
+        lastActiveUid = undefined;
         void import('./components/AuthScreen');
         hasAutoSelectedRef.current = false;
         prevUnreadMapRef.current = {};
@@ -474,6 +477,7 @@ function MessengerApp() {
         setAppSettings(DEFAULT_APP_SETTINGS);
         setScheduledMessages([]);
       } else {
+        lastActiveUid = user.uid;
         purgeLegacyStoredChatKeys();
         void import('./components/ChatListSidebar');
         void import('./components/ChatWindow');
@@ -1272,6 +1276,7 @@ function MessengerApp() {
           <PremiumModal
             open={premiumModalOpen}
             currentUser={currentUser}
+            isAdmin={isAdmin}
             onClose={() => setPremiumModalOpen(false)}
           />
         )}

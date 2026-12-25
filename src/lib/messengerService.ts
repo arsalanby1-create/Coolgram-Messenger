@@ -20,6 +20,8 @@ import {
   writeBatch,
   type DocumentReference,
 } from 'firebase/firestore';
+import { signOut } from 'firebase/auth';
+import { clearAllInMemoryChatKeys, purgeLegacyStoredChatKeys } from './crypto';
 import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -120,6 +122,49 @@ export async function checkIsAdminUser(uid: string, email?: string | null): Prom
   } catch {
     return false;
   }
+}
+
+export function clearAllClientSessionCaches(uid?: string): void {
+  clearAllInMemoryChatKeys();
+  purgeLegacyStoredChatKeys();
+  userProfileCache.clear();
+  recentAttachmentCache.clear();
+  chatProfileCache.clear();
+  storyVideoCache.clear();
+  profileMusicCache.clear();
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('coolgram:signout'));
+    try {
+      const targetUid = uid || auth.currentUser?.uid;
+      if (targetUid) {
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const k = window.localStorage.key(i);
+          if (
+            k &&
+            (k === `cg_boot_profile_${targetUid}` ||
+              k === `cg_boot_inbox_${targetUid}` ||
+              k === `cg_boot_peers_${targetUid}` ||
+              k === `cg_boot_chats_${targetUid}` ||
+              k.startsWith(`cg_viewonce_${targetUid}_`) ||
+              k.startsWith(`cg_unlocked_${targetUid}_`))
+          ) {
+            keysToRemove.push(k);
+          }
+        }
+        keysToRemove.forEach((k) => window.localStorage.removeItem(k));
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+}
+
+export async function secureSignOut(uid?: string): Promise<void> {
+  const effectiveUid = uid || auth.currentUser?.uid;
+  clearAllClientSessionCaches(effectiveUid);
+  await signOut(auth);
 }
 
 export async function isUsernameAvailable(username: string, currentUid?: string): Promise<boolean> {
@@ -725,6 +770,38 @@ export async function togglePremiumDemo(
         const now = serverTimestamp();
         const patch = {
           isPremiumDemo: enabled,
+          premiumEmoji,
+          accentColor,
+          updatedAt: now,
+        };
+        batch.update(doc(db, 'users', uid), patch);
+        if (existingData) {
+          batch.set(
+            doc(db, 'publicProfiles', uid),
+            buildPublicProfileDoc({ ...existingData, ...patch }, now)
+          );
+        }
+      },
+      { timeoutMs: 15000, maxAttempts: 3 }
+    );
+    userProfileCache.delete(uid);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
+export async function updatePremiumPreferences(
+  uid: string,
+  premiumEmoji: string,
+  accentColor: AccentColor
+): Promise<void> {
+  try {
+    const existingSnap = await readDocServerFirst(doc(db, 'users', uid));
+    const existingData = existingSnap.exists() ? (existingSnap.data() as UserProfile) : null;
+    await commitBatchWithRetry(
+      (batch) => {
+        const now = serverTimestamp();
+        const patch = {
           premiumEmoji,
           accentColor,
           updatedAt: now,
@@ -1546,11 +1623,52 @@ export async function transcribeVoiceAudio(
   audioDataUrl: string,
   mimeType?: string
 ): Promise<string> {
-  const response = await fetch('/api/transcribe', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ audioDataUrl, mimeType }),
-  });
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error(
+      svcText(
+        'برای تبدیل ویس به متن ابتدا وارد حساب خود شوید.',
+        'Please sign in to transcribe voice messages.',
+        'يرجى تسجيل الدخول لتحويل الرسائل الصوتية إلى نص.'
+      )
+    );
+  }
+
+  const performRequest = async (forceRefresh: boolean): Promise<Response> => {
+    const idToken = await user.getIdToken(forceRefresh);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 45_000);
+    try {
+      return await fetch('/api/transcribe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ audioDataUrl, mimeType }),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') {
+        throw new Error(
+          svcText(
+            'زمان تبدیل ویس به متن به پایان رسید. لطفاً دوباره تلاش کنید.',
+            'Voice transcription timed out. Please try again.',
+            'انتهت مهلة تحويل الصوت إلى نص. يرجى المحاولة مرة أخرى.'
+          )
+        );
+      }
+      throw err;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
+  let response = await performRequest(false);
+  if (response.status === 401) {
+    // Retry once with a freshly issued Firebase ID token in case the cached token expired.
+    response = await performRequest(true);
+  }
 
   let payload: { transcript?: string; error?: string; code?: string } | null = null;
   try {

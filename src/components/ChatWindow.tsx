@@ -680,7 +680,7 @@ export function ChatWindow({
     };
   }, [currentUser.uid]);
 
-  // Load saved E2EE passphrase for this chat from sessionStorage
+  // Reset transient composer/UI state when switching active chat (E2EE keys remain strictly in memory)
   useEffect(() => {
     shouldSendRecordingRef.current = false;
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {

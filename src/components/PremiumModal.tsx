@@ -12,7 +12,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import type { AccentColor, UserProfile } from '../types/messenger';
-import { togglePremiumDemo } from '../lib/messengerService';
+import { togglePremiumDemo, updatePremiumPreferences } from '../lib/messengerService';
 import { PREMIUM_STATUS_EMOJIS } from '../lib/emoji';
 import { useTranslation } from '../lib/i18n';
 import { PremiumBadge } from './Badges';
@@ -20,10 +20,12 @@ import { PremiumBadge } from './Badges';
 export function PremiumModal({
   open,
   currentUser,
+  isAdmin = false,
   onClose,
 }: {
   open: boolean;
   currentUser: UserProfile;
+  isAdmin?: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -44,16 +46,32 @@ export function PremiumModal({
     { id: 'rose', label: t.accentRose, swatch: '#F43F5E' },
   ];
 
+  const canTogglePremium = isAdmin;
+  const canCustomize = isAdmin || Boolean(currentUser.isPremiumDemo);
+
   const handleApply = async (enable: boolean) => {
     setSaving(true);
     setError('');
     try {
-      await togglePremiumDemo(
-        currentUser.uid,
-        enable,
-        selectedEmoji,
-        enable ? selectedAccent : 'blue'
-      );
+      if (canTogglePremium) {
+        await togglePremiumDemo(
+          currentUser.uid,
+          enable,
+          selectedEmoji,
+          enable ? selectedAccent : 'blue'
+        );
+      } else if (currentUser.isPremiumDemo) {
+        await updatePremiumPreferences(
+          currentUser.uid,
+          selectedEmoji,
+          selectedAccent
+        );
+      } else {
+        setError(
+          'Premium status is managed by administrators to keep account privileges secure.'
+        );
+        return;
+      }
       onClose();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t.saveChangesErr);
@@ -187,7 +205,7 @@ export function PremiumModal({
               )}
 
               <div className="flex gap-2.5 pt-2">
-                {currentUser.isPremiumDemo && (
+                {canTogglePremium && currentUser.isPremiumDemo && (
                   <button
                     type="button"
                     disabled={saving}
@@ -197,25 +215,31 @@ export function PremiumModal({
                     {t.disable}
                   </button>
                 )}
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => handleApply(true)}
-                  className="flex-1 h-11 rounded-xl bg-gradient-to-r from-[#6D5BFF] to-[#EC4899] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-md cursor-pointer"
-                >
-                  {saving ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <>
-                      <Check className="w-4 h-4" />
-                      <span>
-                        {currentUser.isPremiumDemo
-                          ? t.savePremium
-                          : t.enablePremium}
-                      </span>
-                    </>
-                  )}
-                </button>
+                {canCustomize ? (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => handleApply(true)}
+                    className="flex-1 h-11 rounded-xl bg-gradient-to-r from-[#6D5BFF] to-[#EC4899] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                  >
+                    {saving ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <>
+                        <Check className="w-4 h-4" />
+                        <span>
+                          {currentUser.isPremiumDemo
+                            ? t.savePremium
+                            : t.enablePremium}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <div className="flex-1 px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-[#0E1621] border border-slate-200 dark:border-slate-700 text-[11.5px] text-center text-slate-600 dark:text-slate-300">
+                    {t.premiumSub}
+                  </div>
+                )}
               </div>
             </div>
           </motion.div>

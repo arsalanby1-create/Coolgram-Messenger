@@ -485,6 +485,14 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     setCurrentTime(0);
   };
 
+  useEffect(() => {
+    const handleSignOut = () => {
+      stopAudio();
+    };
+    window.addEventListener('coolgram:signout', handleSignOut);
+    return () => window.removeEventListener('coolgram:signout', handleSignOut);
+  }, [stopAudio]);
+
   return (
     <AudioPlayerContext.Provider
       value={{

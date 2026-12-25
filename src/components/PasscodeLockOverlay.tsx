@@ -8,8 +8,7 @@ import {
   resetPasscodeLockout,
   verifyPasscode,
 } from '../lib/crypto';
-import { signOut } from 'firebase/auth';
-import { auth } from '../lib/firebase';
+import { secureSignOut } from '../lib/messengerService';
 import { useTranslation } from '../lib/i18n';
 
 export function PasscodeLockOverlay({
@@ -142,7 +141,7 @@ export function PasscodeLockOverlay({
             </button>
           ))}
           <button
-            onClick={() => signOut(auth)}
+            onClick={() => void secureSignOut(uid)}
             title={t.signOutAccount}
             className="h-12 rounded-2xl text-slate-500 hover:bg-slate-100 dark:hover:bg-[#202B36] flex items-center justify-center cursor-pointer"
           >

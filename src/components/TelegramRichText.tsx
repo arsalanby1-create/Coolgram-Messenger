@@ -28,7 +28,16 @@ function tokenize(input: string): Token[] {
     } else if (m.startsWith('http://') || m.startsWith('https://')) {
       const cleaned = m.replace(/[.,!?;:)\]]+$/, '');
       const trailing = m.slice(cleaned.length);
-      tokens.push({ type: 'link', value: cleaned });
+      try {
+        const parsed = new URL(cleaned);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          tokens.push({ type: 'link', value: parsed.toString() });
+        } else {
+          tokens.push({ type: 'text', value: cleaned });
+        }
+      } catch {
+        tokens.push({ type: 'text', value: cleaned });
+      }
       if (trailing) {
         tokens.push({ type: 'text', value: trailing });
       }

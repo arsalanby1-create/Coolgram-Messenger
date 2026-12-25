@@ -30,7 +30,6 @@ import {
   Trash2,
   Link2,
 } from 'lucide-react';
-import { signOut } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 import type { AppSettings, Chat, UserChatInbox, UserProfile } from '../types/messenger';
 import {
@@ -46,6 +45,7 @@ import {
   markChatUnread,
   openSavedChat,
   resolveDirectPeerUid,
+  secureSignOut,
   startDirectChat,
   toggleArchiveInboxChat,
   toggleMuteInboxChat,
@@ -1124,7 +1124,7 @@ export function ChatListSidebar({
                 <DrawerItem
                   icon={<LogOut className="w-5 h-5 text-rose-500" />}
                   label={t.signOutAccount}
-                  onClick={() => signOut(auth)}
+                  onClick={() => void secureSignOut(auth.currentUser?.uid)}
                 />
               </div>
 

@@ -4,7 +4,6 @@ import {
   getRedirectResult,
   signInWithPopup,
   signInWithRedirect,
-  signOut,
   type User,
 } from 'firebase/auth';
 import {
@@ -28,6 +27,7 @@ import { auth, googleProvider } from '../lib/firebase';
 import {
   createInitialUserProfile,
   isUsernameAvailable,
+  secureSignOut,
 } from '../lib/messengerService';
 import { compressImageFile } from '../lib/media';
 import { useTranslation } from '../lib/i18n';
@@ -612,7 +612,7 @@ export function AuthScreen({
               <div className="flex items-center gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => signOut(auth)}
+                  onClick={() => void secureSignOut(firebaseUser?.uid)}
                   className="px-4 min-h-[48px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                 >
                   {t.signOut}

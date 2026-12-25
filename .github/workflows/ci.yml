@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript check (frontend)
+        run: npm run lint
+
+      - name: TypeScript check (server)
+        run: npx tsc --ignoreConfig --noEmit --target ES2022 --module ESNext --moduleResolution bundler --allowImportingTsExtensions --skipLibCheck --types node server.ts server/security.ts
+
+      - name: Lint Firestore security rules
+        run: npx eslint firestore.rules
+
+      - name: Run security unit tests
+        run: |
+          npx tsx tests/security.unit.test.ts
+          npx tsx tests/server.security.test.ts
+
+      - name: Production build
+        run: npm run build
